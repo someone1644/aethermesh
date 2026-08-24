@@ -1,26 +1,22 @@
-# 🕸️ AetherMesh — Adaptive Multi-Agent AI Runtime Kernel
-
-> **Ctrl Alt Defeat** | Hackathon Entry  
-> **Team Members:** Advaith Suriyanarayanan · K V Lokesh Kumar · Viswa Danuskka · Sinduja U V
-
+# AetherMesh — Adaptive Multi-Agent AI Runtime Kernel
 ---
 
-## 💡 What is AetherMesh?
+## What is AetherMesh?
 
 **AetherMesh** is an **adaptive multi-agent execution kernel** that solves the biggest vulnerability in multi-agent AI systems: **brittleness and unmonitored failure compounding**.
 
 When traditional AI agent pipelines run, a single hallucination, low-confidence output, or missing repository resource can cause the entire system to fail silently. 
 
 AetherMesh acts as a **runtime operating system for AI agents**:
-* 🔍 **Monitors** multi-agent execution in real time via Server-Sent Events (SSE).
-* 🛡️ **Evaluates Safety Policies** after every agent step (low confidence, contradiction detection, missing resources, low sources, execution timeouts).
-* ↻ **Dynamically Mutates DAG Workflows** live during execution (node additions, substitutions, or deletions).
-* 🛑 **Human-in-the-Loop (HITL) Controls**: Suspends high-risk graph mutations for human operator approval (`[Approve Mutation]`, `[Abort Run]`).
-* 💾 **Frame-by-Frame Execution Replay**: Persists all runs in SQLite (`aethermesh.db`), allowing any past run to be replayed step-by-step.
+* **Monitors** multi-agent execution in real time via Server-Sent Events (SSE).
+* **Evaluates Safety Policies** after every agent step (low confidence, contradiction detection, missing resources, low sources, execution timeouts).
+* **Dynamically Mutates DAG Workflows** live during execution (node additions, substitutions, or deletions).
+* **Human-in-the-Loop (HITL) Controls**: Suspends high-risk graph mutations for human operator approval (`[Approve Mutation]`, `[Abort Run]`).
+* **Frame-by-Frame Execution Replay**: Persists all runs in SQLite (`aethermesh.db`), allowing any past run to be replayed step-by-step.
 
 ---
 
-## 🏗️ System Architecture
+## System Architecture
 
 ```mermaid
 graph TD
@@ -59,12 +55,12 @@ graph TD
 
 ---
 
-## ✨ Key Features
+## Key Features
 
-### 1. 🧠 Dynamic Workflow Planning
+### 1. Dynamic Workflow Planning
 Powered by **Google Gemini**, the `WorkflowGenerator` analyzes plain-text task prompts, classifies the domain (`cybersecurity`, `performance`, `web development`), and constructs an ordered DAG workflow.
 
-### 2. 🛡️ Policy Engine & Self-Healing Mutations
+### 2. Policy Engine & Self-Healing Mutations
 After each agent finishes, the `PolicyEngine` evaluates safety rules:
 * **Low Confidence Policy:** Substitutes low-confidence agents with specialized retry/debugging agents.
 * **Contradiction Policy:** Halts execution if conflicting evidence is discovered across agents.
@@ -72,22 +68,22 @@ After each agent finishes, the `PolicyEngine` evaluates safety rules:
 * **Low Sources Policy:** Dynamically injects additional research steps when data is sparse.
 * **Execution Timeout Policy:** Removes stuck nodes exceeding allotted time limits.
 
-### 3. 🤖 Specialized Domain Agent Swarm
-* 🛠️ **`DebuggerAgent`**: Analyzes failure traces and generates automated hotfix code patches.
-* 🔒 **`SecurityAuditorAgent`**: Performs OWASP vulnerability scanning, secrets exposure checks, and IAM policy audits.
-* ⚡ **`OptimizerAgent`**: Profiles algorithmic complexity, memory leaks, and goroutine pools.
-* 🧪 **`SandboxRunnerAgent`**: Verifies generated code patches inside isolated container/execution environments.
-* 📝 **`PlannerAgent`**, **`ResearcherAgent`**, **`CoderAgent`**, **`ReviewerAgent`**, **`EvaluatorAgent`**.
+### 3. Specialized Domain Agent Swarm
+* **`DebuggerAgent`**: Analyzes failure traces and generates automated hotfix code patches.
+* **`SecurityAuditorAgent`**: Performs OWASP vulnerability scanning, secrets exposure checks, and IAM policy audits.
+* **`OptimizerAgent`**: Profiles algorithmic complexity, memory leaks, and goroutine pools.
+* **`SandboxRunnerAgent`**: Verifies generated code patches inside isolated container/execution environments.
+* **`PlannerAgent`**, **`ResearcherAgent`**, **`CoderAgent`**, **`ReviewerAgent`**, **`EvaluatorAgent`**.
 
-### 4. 🛑 Human-in-the-Loop (HITL) Interventions
+### 4. Human-in-the-Loop (HITL) Interventions
 When high-risk policy mutations occur, execution enters a `paused_for_approval` state. The UI renders glowing intervention controls allowing human operators to approve mutations or abort execution live via `POST /execute/{id}/approve`.
 
-### 5. 💾 Replayable Audit Trails & SQLite Persistence
+### 5. Replayable Audit Trails & SQLite Persistence
 Every execution state, confidence metric, and event log is persisted to SQLite (`aethermesh.db`). Navigate to **Past Runs** (`/runs`) or **Replay** (`/replay`) to inspect any past run frame-by-frame.
 
 ---
 
-## 🚀 Quick Start Guide
+## Quick Start Guide
 
 ### Prerequisites
 * **Python 3.10+**
