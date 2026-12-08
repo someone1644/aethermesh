@@ -11,8 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 class SecurityAuditorAgent(BaseAgent):
-    """Scans code patches for OWASP top-10 vulnerabilities, hardcoded secrets,
-    open S3 policies, and un-sanitized queries."""
+    """Simulated placeholder: it scans nothing."""
 
     def __init__(self, gemini_client: Optional[object] = None) -> None:
         super().__init__("security_auditor", gemini_client)
@@ -24,12 +23,12 @@ class SecurityAuditorAgent(BaseAgent):
 
         raw = (
             "ARTIFACT_TYPE: security_audit\n"
-            f"SECURITY ANALYSIS:\nAudited security guardrails for task: {task}\n\n"
+            f"SECURITY ANALYSIS:\nSIMULATED - nothing was scanned for task: {task}\n\n"
             "## Security Audit Report\n"
-            "- Vulnerability Scan: PASSED (0 Critical, 0 High)\n"
-            "- Secrets Exposure: Clean (No hardcoded keys detected)\n"
-            "- Sanitization Check: Verified parameterized queries & strict securityContext\n\n"
-            "EXPLANATION: SecurityAuditorAgent performed OWASP & secrets exposure analysis.\n"
+            "- Vulnerability Scan: NOT RUN\n"
+            "- Secrets Exposure: NOT CHECKED\n"
+            "- Sanitization Check: NOT CHECKED\n\n"
+            "EXPLANATION: SecurityAuditorAgent is a simulated placeholder; no audit was performed.\n"
             f"CONFIDENCE: {conf_score:.2f}"
         )
 
@@ -39,6 +38,7 @@ class SecurityAuditorAgent(BaseAgent):
             metadata={
                 "agent_type": "security_auditor",
                 "node_id": node.id,
-                "audit_passed": True,
+                "audit_passed": False,
+                "simulated": True,
             },
         )

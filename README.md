@@ -73,10 +73,10 @@ After each agent finishes, the `PolicyEngine` evaluates safety rules:
 * **Execution Timeout Policy:** Removes stuck nodes exceeding allotted time limits.
 
 ### 3. 🤖 Specialized Domain Agent Swarm
-* 🛠️ **`DebuggerAgent`**: Analyzes failure traces and generates automated hotfix code patches.
-* 🔒 **`SecurityAuditorAgent`**: Performs OWASP vulnerability scanning, secrets exposure checks, and IAM policy audits.
+* 🛠️ **`DebuggerAgent`**: *(Simulated)* Returns a fixed example patch; it analyzes and applies nothing.
+* 🔒 **`SecurityAuditorAgent`**: *(Simulated)* Placeholder for a security audit; it scans nothing.
 * ⚡ **`OptimizerAgent`**: Profiles algorithmic complexity, memory leaks, and goroutine pools.
-* 🧪 **`SandboxRunnerAgent`**: Verifies generated code patches inside isolated container/execution environments.
+* 🧪 **`SandboxRunnerAgent`**: *(Simulated)* Placeholder for sandbox verification; it runs no code.
 * 📝 **`PlannerAgent`**, **`ResearcherAgent`**, **`CoderAgent`**, **`ReviewerAgent`**, **`EvaluatorAgent`**.
 
 ### 4. 🛑 Human-in-the-Loop (HITL) Interventions
