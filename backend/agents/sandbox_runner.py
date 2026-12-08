@@ -11,8 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 class SandboxRunnerAgent(BaseAgent):
-    """Verifies code patches inside an isolated sandbox environment
-    and runs automated unit assertions."""
+    """Simulated placeholder: it executes no code and runs no tests."""
 
     def __init__(self, gemini_client: Optional[object] = None) -> None:
         super().__init__("sandbox_runner", gemini_client)
@@ -24,12 +23,12 @@ class SandboxRunnerAgent(BaseAgent):
 
         raw = (
             "ARTIFACT_TYPE: sandbox_verification\n"
-            f"VERIFICATION RESULT:\nVerified code sandbox execution for task: {task}\n\n"
+            f"VERIFICATION RESULT:\nSIMULATED - no code was executed for task: {task}\n\n"
             "## Sandbox Verification Test\n"
-            "- Test Environment: Isolated Python Sandbox\n"
-            "- Execution Result: SUCCESS (0 errors, 0 warnings)\n"
-            "- Assertion Checks: All test cases passed\n\n"
-            "EXPLANATION: SandboxRunnerAgent verified patch execution in sandbox container.\n"
+            "- Test Environment: none (placeholder)\n"
+            "- Execution Result: NOT RUN\n"
+            "- Assertion Checks: NOT RUN\n\n"
+            "EXPLANATION: SandboxRunnerAgent is a simulated placeholder; nothing was verified.\n"
             f"CONFIDENCE: {conf_score:.2f}"
         )
 
@@ -39,6 +38,7 @@ class SandboxRunnerAgent(BaseAgent):
             metadata={
                 "agent_type": "sandbox_runner",
                 "node_id": node.id,
-                "sandbox_verified": True,
+                "sandbox_verified": False,
+                "simulated": True,
             },
         )

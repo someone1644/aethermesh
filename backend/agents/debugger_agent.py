@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 class DebuggerAgent(BaseAgent):
-    """Analyzes stack traces / failure logs and generates automated hotfix patches."""
+    """Simulated placeholder: it returns the same example patch and applies nothing."""
 
     def __init__(self, gemini_client: Optional[object] = None) -> None:
         super().__init__("debugger", gemini_client)
@@ -34,10 +34,10 @@ class DebuggerAgent(BaseAgent):
         raw = (
             "ARTIFACT_TYPE: debug_patch\n"
             f"DIAGNOSTIC ANALYSIS:\n"
-            f"Analyzed failure for task: {task}\n"
-            f"Identified root cause in execution trace. Generated targeted patch.\n\n"
+            f"SIMULATED - no failure was analyzed for task: {task}\n"
+            f"The patch below is a fixed example.\n\n"
             f"PATCH:\n{diagnostic_patch}\n\n"
-            "EXPLANATION: DebuggerAgent analyzed node failure logs and injected automated hotfix.\n"
+            "EXPLANATION: DebuggerAgent is a simulated placeholder; no patch was applied.\n"
             f"CONFIDENCE: {conf_score:.2f}"
         )
 
@@ -47,6 +47,7 @@ class DebuggerAgent(BaseAgent):
             metadata={
                 "agent_type": "debugger",
                 "node_id": node.id,
-                "patch_applied": True,
+                "patch_applied": False,
+                "simulated": True,
             },
         )
