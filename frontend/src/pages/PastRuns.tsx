@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import dayjs from 'dayjs'
 import { pastRuns as mockPastRuns } from '../mocks/executionState'
 import { useRuntimeStore } from '../store/runtimeStore'
 import { API_BASE, USE_MOCKS } from '../api/runtime'
-import { getLocalPastRuns, clearLocalPastRuns, deletePastRun } from '../lib/pastRunsStore'
-import type { ExecutionState } from '../types/runtime'
+import { getLocalPastRuns, clearLocalPastRuns, deletePastRun, type PastRunItem } from '../lib/pastRunsStore'
 
 const STATUS_DOT: Record<string, string> = {
   completed: '#1E8E3E',
@@ -28,7 +27,7 @@ export default function PastRuns() {
   const navigate = useNavigate()
   const setExecutionState = useRuntimeStore((s) => s.setExecutionState)
   const [query, setQuery] = useState('')
-  const [runs, setRuns] = useState<{ summary: any; state: ExecutionState }[]>([])
+  const [runs, setRuns] = useState<PastRunItem[]>([])
 
   useEffect(() => {
     const localRuns = getLocalPastRuns()
@@ -84,7 +83,7 @@ export default function PastRuns() {
     }
   }
 
-  const handleDeleteRun = (e: React.MouseEvent, id: string) => {
+  const handleDeleteRun = (e: MouseEvent, id: string) => {
     e.stopPropagation()
     deletePastRun(id)
     setRuns((prev) => prev.filter((r) => r.summary.id !== id))
