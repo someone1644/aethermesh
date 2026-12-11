@@ -4,21 +4,49 @@ import logging
 from typing import Optional
 
 from agents.base_agent import BaseAgent
+from agents.specialist import run_specialist
 from agents.context_utils import excerpt
 from models.agent_result import AgentResult
 from models.node import WorkflowNode
 
 logger = logging.getLogger(__name__)
 
+_ROLE_PROMPT = """\
+ROLE
+You are AetherMesh's Analyst. Produce a decision-ready analysis of the task.
+
+OUTPUT FORMAT (markdown, these sections)
+ARTIFACT_TYPE: strategic_analysis
+## Options
+The realistic options for this task (at least two), one line each.
+## Trade-offs
+A table comparing the options on the dimensions that matter for THIS task.
+## Risks
+Each risk with likelihood, impact and a mitigation.
+## Recommendation
+The option you recommend and why, plus what would change your mind.
+## Open questions
+Facts you would need to be more certain.
+"""
+
 
 class AnalystAgent(BaseAgent):
-    """Simulated placeholder: returns a fixed trade-off/risk template and
-    analyzes nothing about the task."""
+    """Analyses the task with Gemini (trade-offs, risks, recommendation); falls back to a simulated placeholder without Gemini."""
 
     def __init__(self, gemini_client: Optional[object] = None) -> None:
         super().__init__("analyst", gemini_client)
 
     def run(self, node: WorkflowNode) -> AgentResult:
+        return run_specialist(
+            agent_name="analyst",
+            gemini=self.gemini,
+            node=node,
+            role_prompt=_ROLE_PROMPT,
+            placeholder=self._placeholder,
+        )
+
+    def _placeholder(self, node: WorkflowNode) -> AgentResult:
+        """Used without Gemini: honest, simulated, zero confidence."""
         task: str = node.metadata.get("task", node.name)
         domain: str = node.metadata.get("domain", "general problem-solving")
         shared = node.metadata.get("shared_context", {})
