@@ -72,13 +72,13 @@ After each agent finishes, the `PolicyEngine` evaluates safety rules:
 * **Low Sources Policy:** Adds a research step when fewer than 3 sources were found.
 * **Execution Timeout Policy:** Once a run exceeds its time budget (120s by default), skips every step that has not started yet.
 
-Each added step is spliced in directly after the step that triggered it, so it runs next. Simulated placeholder agents report 0 confidence and are left out of the run's confidence, and they never replace the run's final output.
+Each added step is spliced in directly after the step that triggered it, so it runs next. Without a Gemini key (or when Gemini fails), the specialist agents below fall back to simulated placeholders, which report 0 confidence and are left out of the run's confidence, and they never replace the run's final output.
 
 ### 3. 🤖 Specialized Domain Agent Swarm
-* 🛠️ **`DebuggerAgent`**: *(Simulated)* Returns a fixed example patch; it analyzes and applies nothing.
-* 🔒 **`SecurityAuditorAgent`**: *(Simulated)* Placeholder for a security audit; it scans nothing.
-* ⚡ **`OptimizerAgent`**: *(Simulated)* Placeholder for performance profiling; it measures and optimizes nothing.
-* 📊 **`AnalystAgent`**: *(Simulated)* Returns a fixed trade-off/risk template; it does not analyze the task.
+* 🛠️ **`DebuggerAgent`**: Diagnoses the root cause of failures (using real sandbox output when available) and proposes a patch. It does not apply the patch.
+* 🔒 **`SecurityAuditorAgent`**: Reviews the code or design for security problems (OWASP Top 10, secrets, injection) with severities and fixes. It runs no scanners.
+* ⚡ **`OptimizerAgent`**: Proposes behaviour-preserving optimizations with complexity reasoning. It runs no benchmarks.
+* 📊 **`AnalystAgent`**: Compares options, trade-offs and risks for the task and recommends one.
 * 🧪 **`SandboxRunnerAgent`**: Runs the Python from the coder's output in a subprocess (isolated mode, empty temp directory, no secrets in its environment, hard timeout) and reports pass/fail with stdout/stderr; the reviewer sees the result. **Off by default:** set `SANDBOX_EXECUTION_ENABLED=true` in `backend/.env`. A subprocess is not a security boundary, since the code can still reach the network and your files, so only enable it on a machine where you accept running model-generated code.
 * 📝 **`PlannerAgent`**, **`ResearcherAgent`**, **`CoderAgent`**, **`ReviewerAgent`**, **`EvaluatorAgent`**.
 

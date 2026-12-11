@@ -27,7 +27,10 @@ logger = logging.getLogger(__name__)
 
 # Agents that call Gemini. Only these are paced by GEMINI_AGENT_DELAY_SECONDS;
 # local and simulated agents have no API rate limit to respect.
-_GEMINI_AGENTS = frozenset({"planner", "researcher", "coder", "reviewer", "evaluator", "critic"})
+_GEMINI_AGENTS = frozenset({
+    "planner", "researcher", "coder", "reviewer", "evaluator", "critic",
+    "analyst", "optimizer", "debugger", "security_auditor",
+})
 
 
 class RuntimeEngine:
