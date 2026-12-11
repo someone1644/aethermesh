@@ -79,7 +79,7 @@ Each added step is spliced in directly after the step that triggered it, so it r
 * 🔒 **`SecurityAuditorAgent`**: *(Simulated)* Placeholder for a security audit; it scans nothing.
 * ⚡ **`OptimizerAgent`**: *(Simulated)* Placeholder for performance profiling; it measures and optimizes nothing.
 * 📊 **`AnalystAgent`**: *(Simulated)* Returns a fixed trade-off/risk template; it does not analyze the task.
-* 🧪 **`SandboxRunnerAgent`**: *(Simulated)* Placeholder for sandbox verification; it runs no code.
+* 🧪 **`SandboxRunnerAgent`**: Runs the Python from the coder's output in a subprocess (isolated mode, empty temp directory, no secrets in its environment, hard timeout) and reports pass/fail with stdout/stderr; the reviewer sees the result. **Off by default:** set `SANDBOX_EXECUTION_ENABLED=true` in `backend/.env`. A subprocess is not a security boundary, since the code can still reach the network and your files, so only enable it on a machine where you accept running model-generated code.
 * 📝 **`PlannerAgent`**, **`ResearcherAgent`**, **`CoderAgent`**, **`ReviewerAgent`**, **`EvaluatorAgent`**.
 
 ### 4. 🛑 Human-in-the-Loop (HITL) Interventions

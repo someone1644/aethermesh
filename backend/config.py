@@ -18,6 +18,13 @@ class Settings(BaseSettings):
     # a run (and its worker thread) forever.
     GEMINI_TIMEOUT_SECONDS: float = 60.0
 
+    # Sandbox runner: executes the coder's Python in a subprocess. This is
+    # NOT a security boundary (the code can still use the network and the
+    # file system as this user), so it is off unless explicitly enabled.
+    SANDBOX_EXECUTION_ENABLED: bool = False
+    SANDBOX_TIMEOUT_SECONDS: float = 10.0
+    SANDBOX_MAX_OUTPUT_CHARS: int = 4000
+
     # SQLite file for run history. Empty means backend/aethermesh.db.
     DATABASE_PATH: str = ""
 

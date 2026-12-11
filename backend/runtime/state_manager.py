@@ -17,11 +17,11 @@ DELIVERABLE_AGENTS = frozenset({
     "security_auditor",
     "optimizer",
     "debugger",
-    "sandbox_runner",
 })
 
-# Agents that judge the deliverable; their output is never the deliverable.
-NON_OUTPUT_AGENTS = frozenset({"reviewer", "evaluator", "critic"})
+# Agents that judge or verify the deliverable; their output is never the
+# deliverable (the sandbox runner reports on the coder's code).
+NON_OUTPUT_AGENTS = frozenset({"reviewer", "evaluator", "critic", "sandbox_runner"})
 
 
 class StateManager:
