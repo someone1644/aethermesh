@@ -33,6 +33,7 @@ from agents.summarizer_agent import SummarizerAgent
 from services.gemini_client import GeminiClient
 from services.workflow_generator import WorkflowGenerator
 
+from runtime.approval_gate import ApprovalGate
 from runtime.event_logger import EventLogger
 
 
@@ -84,3 +85,6 @@ registry: AgentRegistry = build_registry(gemini_client)
 
 #: Workflow generator backed by the shared Gemini client (1 call per task).
 workflow_generator: WorkflowGenerator = WorkflowGenerator(gemini_client)
+
+#: Shared gate through which humans approve, reject or abort live runs.
+approval_gate: ApprovalGate = ApprovalGate()

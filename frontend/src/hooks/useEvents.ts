@@ -93,7 +93,7 @@ export function useEvents() {
           // The stream can close without a workflow_completed event (network
           // blip, server restart). Ask the backend for the run's real state
           // instead of leaving it stuck on "running".
-          if (useRuntimeStore.getState().executionState.status === 'running') {
+          if (['running', 'paused_for_approval'].includes(useRuntimeStore.getState().executionState.status)) {
             try {
               const final = await getExecution(workflow_id)
               patchExecutionState({

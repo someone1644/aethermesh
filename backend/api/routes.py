@@ -17,7 +17,9 @@ from runtime.policy_engine import PolicyEngine
 from runtime.replay import ReplayReader
 from runtime.workflow_graph import to_node_link_data
 from database import save_run, get_all_runs, get_run_by_id
+from runtime.approval_gate import ApprovalAction
 from services.bootstrap import (
+    approval_gate,
     event_logger,
     gemini_client,
     registry,
@@ -56,6 +58,7 @@ def _evict_finished_runs() -> None:
     for workflow_id in finished[:max(0, excess)]:
         _running_states.pop(workflow_id, None)
         event_logger.forget(workflow_id)
+        approval_gate.forget(workflow_id)
 
 
 def _persist(state: ExecutionState) -> None:
@@ -194,23 +197,39 @@ async def get_history():
 @router.post("/execute/{workflow_id}/approve")
 async def approve_mutation(workflow_id: str, action: str = "approve"):
     """
-    Human-in-the-Loop (HITL) approval endpoint to resume a paused execution.
+    Human-in-the-loop decision for a live run started via /execute/start.
+
+    - approve / reject: answer a run that is paused_for_approval.
+    - abort: stop the run, whether paused or running; the remaining steps
+      are skipped and the run ends as failed.
     """
+    try:
+        decision = ApprovalAction(action.lower())
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail="action must be one of: approve, reject, abort.",
+        ) from None
+
     state = _running_states.get(workflow_id)
-    if not state:
-        # Check SQLite DB
-        db_state = get_run_by_id(workflow_id)
-        if not db_state:
-            raise HTTPException(status_code=404, detail="Workflow not found.")
-        return {"status": "ok", "message": f"Action {action!r} processed for workflow {workflow_id}."}
+    if state is None:
+        if get_run_by_id(workflow_id) is not None:
+            raise HTTPException(status_code=409, detail="Run has already finished.")
+        raise HTTPException(status_code=404, detail="Workflow not found.")
 
-    if state.status == ExecutionStatus.PAUSED_FOR_APPROVAL:
-        state.status = ExecutionStatus.RUNNING
-        event_logger.log(state, EventType.POLICY_TRIGGERED, f"Human operator approved action: {action}")
-        save_run(workflow_id, state.model_dump(mode="json"))
-        return {"status": "approved", "workflow_id": workflow_id}
+    if state.status not in (ExecutionStatus.RUNNING, ExecutionStatus.PAUSED_FOR_APPROVAL):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Run is {state.status.value}; nothing to approve.",
+        )
 
-    return {"status": "ok", "message": f"Workflow is currently in status {state.status.value!r}."}
+    if decision == ApprovalAction.ABORT:
+        approval_gate.abort(workflow_id)
+        return {"status": "aborting", "workflow_id": workflow_id}
+
+    if not approval_gate.resolve(workflow_id, decision):
+        raise HTTPException(status_code=409, detail="Run is not waiting for approval.")
+    return {"status": {"approve": "approved", "reject": "rejected"}[decision.value], "workflow_id": workflow_id}
 
 
 # -----------------------------------------------------------------------
@@ -310,6 +329,12 @@ async def start_execute(body: TaskRequest):
         policy_engine=_build_policy_engine(),
         registry=registry,
         event_logger=event_logger,
+        # Live runs have a UI watching them, so high-priority mutations
+        # wait for a human. The synchronous /execute endpoint has no one
+        # to ask and never pauses.
+        approval_gate=approval_gate,
+        approval_min_priority=settings.APPROVAL_MIN_PRIORITY,
+        approval_timeout=settings.APPROVAL_TIMEOUT_SECONDS,
     )
 
     async def _run() -> None:

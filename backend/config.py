@@ -25,6 +25,14 @@ class Settings(BaseSettings):
     SANDBOX_TIMEOUT_SECONDS: float = 10.0
     SANDBOX_MAX_OUTPUT_CHARS: int = 4000
 
+    # Human-in-the-loop: live runs (/execute/start) pause for a human
+    # before applying a policy mutation with at least this priority
+    # (MissingRepo = 3, ExecutionTimeout = 4). 0 disables approval.
+    APPROVAL_MIN_PRIORITY: int = 3
+    # How long a paused run waits; on timeout the mutation is rejected and
+    # the run continues without it.
+    APPROVAL_TIMEOUT_SECONDS: float = 300.0
+
     # SQLite file for run history. Empty means backend/aethermesh.db.
     DATABASE_PATH: str = ""
 
