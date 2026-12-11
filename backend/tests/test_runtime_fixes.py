@@ -145,13 +145,14 @@ def test_run_with_a_crashed_agent_is_reported_as_failed():
 
 
 def test_offline_workflow_keywords_match_whole_words_only():
-    def specialist(task: str) -> str:
-        return WorkflowGenerator._default_workflow(task).nodes[2].agent_type
+    def agents(task: str) -> set[str]:
+        return {n.agent_type for n in WorkflowGenerator._default_workflow(task).nodes}
 
-    assert specialist("Teach my monkey to type on a keyboard") == "coder"
-    assert specialist("Trace why the page is blank") == "coder"
-    assert specialist("Audit the S3 bucket policy") == "security_auditor"
-    assert specialist("Find the data race in this goroutine") == "optimizer"
+    specialists = {"security_auditor", "optimizer", "analyst"}
+    assert not agents("Teach my monkey to type on a keyboard") & specialists
+    assert not agents("Trace why the page is blank") & specialists
+    assert "security_auditor" in agents("Audit the S3 bucket policy")
+    assert "optimizer" in agents("Find the data race in this goroutine")
 
 
 def test_live_run_is_saved_to_history():
