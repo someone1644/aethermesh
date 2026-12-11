@@ -105,6 +105,12 @@ class EventLogger:
         """Persist an event in the in-memory store for replay."""
         self._event_store.setdefault(workflow_id, []).append(event)
 
+    def forget(self, workflow_id: str) -> None:
+        """Drop the in-memory events for a finished workflow (they are
+        persisted in SQLite), so the store does not grow forever."""
+        self._event_store.pop(workflow_id, None)
+        self._listeners.pop(workflow_id, None)
+
     def get_events(
         self,
         workflow_id: str,
@@ -200,6 +206,8 @@ class EventLogger:
         *,
         name: str = "",
         agent_type: str = "",
+        after: str | None = None,
+        before: list[str] | None = None,
     ) -> RuntimeEvent:
 
         return self.log(
@@ -210,6 +218,27 @@ class EventLogger:
                 "node_id": node_id,
                 "name": name,
                 "agent_type": agent_type,
+                # Edges the runtime wired: after -> node_id -> each of before.
+                "after": after,
+                "before": list(before or []),
+            },
+        )
+
+    def node_skipped(
+        self,
+        state: ExecutionState,
+        node_id: str,
+        *,
+        reason: str = "",
+    ) -> RuntimeEvent:
+
+        return self.log(
+            state,
+            EventType.NODE_SKIPPED,
+            "Node skipped.",
+            {
+                "node_id": node_id,
+                "skip_reason": reason,
             },
         )
 

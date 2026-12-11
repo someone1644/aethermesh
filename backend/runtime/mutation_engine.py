@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+from models.node import NodeStatus
 from models.runtime_decision import (
     DecisionAction,
     RuntimeDecision,
@@ -9,6 +10,8 @@ from models.runtime_decision import (
 from models.workflow import Workflow
 from runtime.state_manager import StateManager
 from runtime.workflow_graph import is_valid_dag
+
+_NOT_STARTED = (NodeStatus.PENDING, NodeStatus.READY)
 
 
 class MutationEngine:
@@ -35,6 +38,9 @@ class MutationEngine:
         ):
             return False
 
+        if decision.action == DecisionAction.SKIP and not decision.target_nodes:
+            return False
+
         # Simulate on a scratch copy first — reject the mutation outright
         # if it would leave the workflow graph with a cycle, rather than
         # committing a broken graph and discovering it during execution.
@@ -51,7 +57,27 @@ class MutationEngine:
         return True
 
     @staticmethod
+    def insertion_targets(workflow: Workflow) -> list[str]:
+        """Not-yet-started nodes that directly follow the current node.
+
+        An added node is spliced in between the current node and these, so
+        it runs next instead of at some arbitrary later point.
+        """
+        current = workflow.current_node
+        if not current:
+            return []
+        targets = []
+        for edge in workflow.edges:
+            if edge.source != current:
+                continue
+            node = workflow.get_node(edge.target)
+            if node is not None and node.status in _NOT_STARTED:
+                targets.append(edge.target)
+        return targets
+
+    @classmethod
     def _mutate(
+        cls,
         workflow: Workflow,
         decision: RuntimeDecision,
     ) -> None:
@@ -59,14 +85,26 @@ class MutationEngine:
 
         if decision.action == DecisionAction.ADD:
 
+            new_id = decision.new_node.id
+            current = workflow.current_node
+            successors = cls.insertion_targets(workflow)
+
             workflow.add_node(decision.new_node)
 
-            # Wire the new node in after whatever was just executing, so it
-            # has a real dependency edge instead of floating disconnected
-            # in the graph (which would leave its execution order
-            # undefined relative to the rest of the workflow).
-            if workflow.current_node:
-                workflow.add_edge(workflow.current_node, decision.new_node.id)
+            # Splice the new node in right after whatever was just
+            # executing: current -> new -> (current's pending successors).
+            # Without this it only depended on the current node, so the
+            # topological order could run it after the rest of the
+            # workflow, e.g. extra research after the coder had finished.
+            if current:
+                workflow.edges = [
+                    edge
+                    for edge in workflow.edges
+                    if not (edge.source == current and edge.target in successors)
+                ]
+                workflow.add_edge(current, new_id)
+                for target in successors:
+                    workflow.add_edge(new_id, target)
 
         elif decision.action == DecisionAction.REMOVE:
 
@@ -78,3 +116,10 @@ class MutationEngine:
                 decision.target_node,
                 decision.new_node,
             )
+
+        elif decision.action == DecisionAction.SKIP:
+
+            for node_id in decision.target_nodes:
+                node = workflow.get_node(node_id)
+                if node is not None and node.status in _NOT_STARTED:
+                    node.status = NodeStatus.SKIPPED

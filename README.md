@@ -66,21 +66,26 @@ Powered by **Google Gemini**, the `WorkflowGenerator` analyzes plain-text task p
 
 ### 2. 🛡️ Policy Engine & Self-Healing Mutations
 After each agent finishes, the `PolicyEngine` evaluates safety rules:
-* **Low Confidence Policy:** Substitutes low-confidence agents with specialized retry/debugging agents.
-* **Contradiction Policy:** Halts execution if conflicting evidence is discovered across agents.
-* **Missing Repository Policy:** Flags unresolvable resources before agents act on them.
-* **Low Sources Policy:** Dynamically injects additional research steps when data is sparse.
-* **Execution Timeout Policy:** Removes stuck nodes exceeding allotted time limits.
+* **Low Confidence Policy:** Adds an extra research step when run confidence drops below 0.4.
+* **Contradiction Policy:** Adds a re-evaluation step when the contradiction score exceeds 0.6.
+* **Missing Repository Policy:** Adds a repository-search step when no repository was found.
+* **Low Sources Policy:** Adds a research step when fewer than 3 sources were found.
+* **Execution Timeout Policy:** Once a run exceeds its time budget (120s by default), skips every step that has not started yet.
+
+Each added step is spliced in directly after the step that triggered it, so it runs next. Simulated placeholder agents report 0 confidence and are left out of the run's confidence, and they never replace the run's final output.
 
 ### 3. 🤖 Specialized Domain Agent Swarm
 * 🛠️ **`DebuggerAgent`**: *(Simulated)* Returns a fixed example patch; it analyzes and applies nothing.
 * 🔒 **`SecurityAuditorAgent`**: *(Simulated)* Placeholder for a security audit; it scans nothing.
-* ⚡ **`OptimizerAgent`**: Profiles algorithmic complexity, memory leaks, and goroutine pools.
+* ⚡ **`OptimizerAgent`**: *(Simulated)* Placeholder for performance profiling; it measures and optimizes nothing.
+* 📊 **`AnalystAgent`**: *(Simulated)* Returns a fixed trade-off/risk template; it does not analyze the task.
 * 🧪 **`SandboxRunnerAgent`**: *(Simulated)* Placeholder for sandbox verification; it runs no code.
 * 📝 **`PlannerAgent`**, **`ResearcherAgent`**, **`CoderAgent`**, **`ReviewerAgent`**, **`EvaluatorAgent`**.
 
 ### 4. 🛑 Human-in-the-Loop (HITL) Interventions
 When high-risk policy mutations occur, execution enters a `paused_for_approval` state. The UI renders glowing intervention controls allowing human operators to approve mutations or abort execution live via `POST /execute/{id}/approve`.
+
+> **Not implemented yet:** the runtime never enters `paused_for_approval`, so these controls do not appear during real runs, and "Abort" does not stop the backend.
 
 ### 5. 💾 Replayable Audit Trails & SQLite Persistence
 Every execution state, confidence metric, and event log is persisted to SQLite (`aethermesh.db`). Navigate to **Past Runs** (`/runs`) or **Replay** (`/replay`) to inspect any past run frame-by-frame.
@@ -116,6 +121,12 @@ Edit `backend/.env` and insert your Gemini API Key:
 ```env
 GEMINI_API_KEY=your_actual_gemini_api_key_here
 GEMINI_MODEL=gemini-2.5-flash
+```
+
+Run the backend tests (they never call Gemini and use a temporary database):
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
 ```
 
 Start the FastAPI backend server:

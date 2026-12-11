@@ -20,10 +20,11 @@ don't match the current implementation):
   - MissingRepoPolicy:      repository_found is False  (adds a fallback
                              "Repository search" node, action=ADD)
   - ExecutionTimeoutPolicy: cumulative execution_time > timeout_seconds
-                             (action=REMOVE on the current node, not
-                             replace)
-None of the policies ever emit DecisionAction.REPLACE today — only ADD
-and REMOVE — so target_node is only populated for the timeout policy.
+                             (action=SKIP on every step that has not
+                             started yet; the step that just finished
+                             keeps its result)
+None of the policies ever emit DecisionAction.REPLACE or REMOVE today —
+only ADD and SKIP — so target_node is never populated.
 """
 from __future__ import annotations
 
@@ -307,7 +308,7 @@ def test_missing_repo_policy_end_to_end_recovers():
 
 
 def test_execution_timeout_policy_decision_shape():
-    wf, (research,) = _linear_workflow(("Research", "researcher"))
+    wf, (research, code) = _linear_workflow(("Research", "researcher"), ("Code", "coder"))
     state = ExecutionState(task="t", workflow=wf)
     state.workflow.current_node = research.id
     state.metrics.completed_agents = 1
@@ -323,16 +324,28 @@ def test_execution_timeout_policy_decision_shape():
 
     decision = DecisionEngine().select(decisions)
     assert decision.policy_name == "ExecutionTimeoutPolicy"
-    assert decision.action == DecisionAction.REMOVE
-    assert decision.target_node == research.id
+    assert decision.action == DecisionAction.SKIP
+    # The running node is not touched; only steps that have not started.
+    assert decision.target_nodes == [code.id]
     assert f"{5.0:.2f}s" in decision.reason
     assert f"{1.0:.2f}s" in decision.reason
 
 
-def test_execution_timeout_policy_end_to_end_removes_slow_node():
+def test_execution_timeout_policy_does_nothing_when_no_steps_remain():
+    wf, (research,) = _linear_workflow(("Research", "researcher"))
+    state = ExecutionState(task="t", workflow=wf)
+    state.workflow.current_node = research.id
+    state.metrics.execution_time = 5.0
+
+    decision = ExecutionTimeoutPolicy(timeout_seconds=1.0).evaluate(state)
+    assert decision.action == DecisionAction.NONE
+
+
+def test_execution_timeout_policy_end_to_end_skips_remaining_steps():
     task = "Run a slow diagnostic against the payments service"
-    wf, (plan, research) = _linear_workflow(("Plan", "planner"), ("Slow diagnostic", "researcher"))
-    research_id = research.id
+    wf, (plan, research, code) = _linear_workflow(
+        ("Plan", "planner"), ("Slow diagnostic", "researcher"), ("Write fix", "coder")
+    )
     state = ExecutionState(task=task, workflow=wf)
 
     def _slow_result(_node):
@@ -343,9 +356,11 @@ def test_execution_timeout_policy_end_to_end_removes_slow_node():
             metadata={"sources": 5, "repository_found": True, "contradiction_score": 0.0},
         )
 
+    coder = ScriptedAgent("coder", [AgentResult(answer="fix", confidence=0.9)])
     registry = AgentRegistry()
     registry.register("planner", ScriptedAgent("planner", [AgentResult(answer="plan", confidence=0.9)]))
     registry.register("researcher", ScriptedAgent("researcher", [_slow_result]))
+    registry.register("coder", coder)
 
     engine = RuntimeEngine(policy_engine=_all_policies(timeout_seconds=0.05), registry=registry)
     result = engine.execute(state)
@@ -355,7 +370,12 @@ def test_execution_timeout_policy_end_to_end_removes_slow_node():
     assert events[0].details["policy"] == "ExecutionTimeoutPolicy"
     assert "exceeded timeout of 0.05s" in events[0].reason
 
-    assert result.workflow.get_node(research_id) is None  # removed, not replaced in place
+    # The slow step that already ran keeps its result; the rest is skipped.
+    assert result.workflow.get_node(research.id).status == NodeStatus.COMPLETED
+    assert result.workflow.get_node(code.id).status == NodeStatus.SKIPPED
+    assert coder.calls == 0
+    skipped = [e for e in result.events if e.event_type == EventType.NODE_SKIPPED]
+    assert [e.details["node_id"] for e in skipped] == [code.id]
     assert result.metrics.mutations == 1
     assert result.status.value == "completed"
 

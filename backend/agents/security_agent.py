@@ -19,7 +19,9 @@ class SecurityAuditorAgent(BaseAgent):
     def run(self, node: WorkflowNode) -> AgentResult:
         task: str = node.metadata.get("task", node.name)
 
-        conf_score = round(min(0.97, max(0.75, 0.88 + min(0.08, len(task) / 300.0))), 2)
+        # Simulated placeholder: it did no work, so it claims no confidence
+        # (and StateManager leaves it out of the run's confidence).
+        conf_score = 0.0
 
         raw = (
             "ARTIFACT_TYPE: security_audit\n"

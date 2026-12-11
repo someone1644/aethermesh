@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -13,12 +13,16 @@ class DecisionAction(str, Enum):
     ADD = "add"
     REMOVE = "remove"
     REPLACE = "replace"
+    SKIP = "skip"
 
 
 class RuntimeDecision(BaseModel):
     action: DecisionAction = DecisionAction.NONE
 
     target_node: Optional[str] = None
+
+    # Used by SKIP: every node the decision bypasses.
+    target_nodes: List[str] = Field(default_factory=list)
 
     new_node: Optional[WorkflowNode] = None
 

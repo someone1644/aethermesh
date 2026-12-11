@@ -9,12 +9,16 @@ from typing import Any, Mapping, Optional
 # ---------------------------------------------------------------------------
 
 def format_shared_context(shared: Mapping[str, Any]) -> str:
-    """Build a readable context block from prior agent outputs."""
+    """Build a readable context block from prior agent outputs.
+
+    Includes every agent that has run, in execution order, so downstream
+    agents also see specialist output (security auditor, analyst, ...),
+    not just the planner, researcher, coder and reviewer.
+    """
     parts: list[str] = []
-    for key in ("planner", "researcher", "coder", "reviewer"):
-        value = shared.get(key)
+    for key, value in shared.items():
         if value:
-            parts.append(f"=== {key.upper()} ===\n{value}")
+            parts.append(f"=== {str(key).upper()} ===\n{value}")
     return "\n\n".join(parts)
 
 

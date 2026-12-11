@@ -24,7 +24,9 @@ from runtime.workflow_graph import next_ready_node
 
 logger = logging.getLogger(__name__)
 
-_GEMINI_AGENTS = frozenset({"planner", "researcher"})
+# Agents that call Gemini. Only these are paced by GEMINI_AGENT_DELAY_SECONDS;
+# local and simulated agents have no API rate limit to respect.
+_GEMINI_AGENTS = frozenset({"planner", "researcher", "evaluator", "critic"})
 
 
 class RuntimeEngine:
@@ -72,10 +74,14 @@ class RuntimeEngine:
 
             workflow.current_node = node.id
 
-            if delay_s > 0:
+            if delay_s > 0 and self._calls_gemini(node.agent_type):
                 time.sleep(delay_s)
 
-            prepared = self._prepare_node(node, shared_context)
+            prepared = self._prepare_node(
+                node,
+                shared_context,
+                deliverable=state.final_output if manager.deliverable_agent else "",
+            )
 
             manager.mark_node_active(prepared)
 
@@ -137,16 +143,30 @@ class RuntimeEngine:
         elapsed = time.time() - start_time
         manager.set_execution_time(elapsed)
 
-        manager.complete_execution()
+        # A run where an agent crashed did not complete normally; say so
+        # instead of reporting it as a success.
+        if state.metrics.failed_agents > 0:
+            manager.fail_execution()
+        else:
+            manager.complete_execution()
 
         self.logger.workflow_completed(state)
 
         return manager.get_state()
 
+    def _calls_gemini(self, agent_type: str) -> bool:
+        if agent_type not in _GEMINI_AGENTS:
+            return False
+        agent = self.registry.get(agent_type)
+        client = getattr(agent, "gemini", None)
+        return bool(getattr(client, "has_api_key", False))
+
     @staticmethod
     def _prepare_node(
         node: WorkflowNode,
         shared_context: dict[str, str],
+        *,
+        deliverable: str = "",
     ) -> WorkflowNode:
         """Inject accumulated context before an agent runs."""
         prepared = deepcopy(node)
@@ -157,9 +177,11 @@ class RuntimeEngine:
             metadata["context"] = format_shared_context(shared_context)
 
         if prepared.agent_type in ("reviewer", "evaluator"):
-            metadata["artifact"] = shared_context.get(
+            # Judge the actual deliverable (e.g. the summarizer's report in
+            # an analysis workflow), not always the coder's or planner's text.
+            metadata["artifact"] = deliverable or shared_context.get(
                 "coder",
-                shared_context.get("plan", shared_context.get("planner", "")),
+                shared_context.get("planner", ""),
             )
 
         prepared.metadata = metadata
@@ -211,6 +233,11 @@ class RuntimeEngine:
                 decision.reason,
             )
 
+            # Where an added node gets spliced in, captured before the
+            # mutation so the UI can draw the same edges as the runtime.
+            insert_after = state.workflow.current_node
+            insert_before = MutationEngine.insertion_targets(state.workflow)
+
             applied = self.mutation_engine.apply(
                 manager,
                 decision,
@@ -225,7 +252,18 @@ class RuntimeEngine:
                         decision.new_node.id,
                         name=decision.new_node.name,
                         agent_type=decision.new_node.agent_type,
+                        after=insert_after,
+                        before=insert_before,
                     )
+
+                elif decision.action == DecisionAction.SKIP:
+
+                    for node_id in decision.target_nodes:
+                        self.logger.node_skipped(
+                            state,
+                            node_id,
+                            reason=decision.reason,
+                        )
 
                 elif decision.action == DecisionAction.REMOVE:
 

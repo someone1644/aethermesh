@@ -13,6 +13,7 @@ export interface PastRunItem {
 }
 
 const STORAGE_KEY = 'aethermesh_past_runs_v1'
+const MAX_LOCAL_RUNS = 50
 
 export function getLocalPastRuns(): PastRunItem[] {
   try {
@@ -41,9 +42,11 @@ export function savePastRun(state: ExecutionState): void {
       state: { ...state, workflow: { ...state.workflow, id } },
     }
 
-    // Prepend new run and deduplicate by id
-    const filtered = runs.filter((r) => r.summary.id !== id && r.summary.task !== state.task)
-    const updated = [newItem, ...filtered]
+    // Prepend new run and deduplicate by id only: running the same prompt
+    // twice is two runs, so an earlier run must not be erased by task text.
+    // Keep only the newest runs so localStorage can't fill up.
+    const filtered = runs.filter((r) => r.summary.id !== id)
+    const updated = [newItem, ...filtered].slice(0, MAX_LOCAL_RUNS)
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
   } catch (err) {
     console.error('Failed to save run to localStorage:', err)

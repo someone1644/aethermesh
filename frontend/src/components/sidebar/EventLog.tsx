@@ -10,6 +10,7 @@ const EVENT_COLOR: Record<EventType, string> = {
   node_added: '#9CA3AF',
   node_removed: '#F87171',
   node_replaced: '#FBBF24',
+  node_skipped: '#9CA3AF',
   policy_triggered: '#FBBF24',
 }
 

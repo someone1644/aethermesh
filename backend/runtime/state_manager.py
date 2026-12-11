@@ -9,6 +9,21 @@ from models.node import (
     WorkflowNode,
     NodeStatus,
 )
+# Agents whose answer is the run's actual deliverable.
+DELIVERABLE_AGENTS = frozenset({
+    "coder",
+    "summarizer",
+    "analyst",
+    "security_auditor",
+    "optimizer",
+    "debugger",
+    "sandbox_runner",
+})
+
+# Agents that judge the deliverable; their output is never the deliverable.
+NON_OUTPUT_AGENTS = frozenset({"reviewer", "evaluator", "critic"})
+
+
 class StateManager:
     """
     Central interface for updating ExecutionState.
@@ -16,6 +31,10 @@ class StateManager:
     """
     def __init__(self, state: ExecutionState):
         self.state = state
+        self._confidence_scores: list[float] = []
+        # Agent type whose answer is currently the final output, if it is a
+        # real deliverable rather than a planning/research fallback.
+        self.deliverable_agent: str | None = None
     def start_execution(self) -> None:
         self.state.status = ExecutionStatus.RUNNING
     def complete_execution(self) -> None:
@@ -61,22 +80,27 @@ class StateManager:
     ) -> None:
         """
         Update execution state using an AgentResult.
-        Calculates cumulative confidence and captures deliverables from primary agents.
+
+        Confidence: simulated placeholder agents do no real work, so they
+        are left out entirely. Once the evaluator has scored the output its
+        score is the run's confidence. For any other agent, the run's
+        confidence is the lower of the latest agent's confidence and the running average,
+        so one weak result is not hidden by strong earlier ones (which is
+        what kept LowConfidencePolicy from ever firing).
+
+        Final output: only real deliverable agents set it, and a simulated
+        placeholder (e.g. the sandbox runner) never overwrites it.
         """
-        # Calculate running average confidence across completed agent results
-        if not hasattr(self, "_confidence_scores"):
-            self._confidence_scores: list[float] = []
-        self._confidence_scores.append(result.confidence)
+        simulated = bool(result.metadata.get("simulated", False))
 
-        # If Evaluator or Reviewer completed, prioritize their score; otherwise take average
-        if agent_type in ("evaluator", "reviewer") and "score" in result.metadata:
-            computed_conf = float(result.metadata["score"])
-        elif agent_type == "evaluator":
-            computed_conf = result.confidence
-        else:
-            computed_conf = round(sum(self._confidence_scores) / len(self._confidence_scores), 2)
-
-        self.update_confidence(computed_conf)
+        if not simulated:
+            self._confidence_scores.append(result.confidence)
+            if agent_type == "evaluator":
+                computed_conf = result.confidence
+            else:
+                average = sum(self._confidence_scores) / len(self._confidence_scores)
+                computed_conf = min(result.confidence, average)
+            self.update_confidence(round(computed_conf, 3))
 
         self.state.repository_found = result.metadata.get(
             "repository_found",
@@ -91,17 +115,15 @@ class StateManager:
             self.state.sources,
         )
 
-        # Capture deliverables from any primary artifact-producing agent
-        deliverable_agents = (
-            "coder",
-            "summarizer",
-            "analyst",
-            "security_auditor",
-            "optimizer",
-            "debugger",
-            "sandbox_runner",
-        )
-        if agent_type in deliverable_agents or not self.state.final_output:
+        if simulated:
+            return
+
+        if agent_type in DELIVERABLE_AGENTS:
+            self.update_final_output(result.answer)
+            self.deliverable_agent = agent_type
+        elif self.deliverable_agent is None and agent_type not in NON_OUTPUT_AGENTS:
+            # No deliverable yet: show the latest planning/research output
+            # rather than an empty result.
             self.update_final_output(result.answer)
     def mark_node_active(
         self,

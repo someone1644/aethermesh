@@ -3,10 +3,11 @@ import { runningExecutionState } from '../mocks/executionState'
 import type { ExecutionState } from '../types/runtime'
 import type { Workflow } from '../types/workflow'
 
-export async function getExecutionState(): Promise<ExecutionState> {
-  if (USE_MOCKS) return runningExecutionState
-  // When the backend exposes it, swap the line above for:
-  return fetch(`${API_BASE}/execute`).then((res) => res.json())
+/** Current (or final) state of a run started via /execute/start. */
+export async function getExecution(workflowId: string): Promise<ExecutionState> {
+  const res = await fetch(`${API_BASE}/execute/${workflowId}`)
+  if (!res.ok) throw new Error(`Could not load run ${workflowId} (status ${res.status})`)
+  return res.json()
 }
 
 export async function submitTask(task: string): Promise<ExecutionState> {

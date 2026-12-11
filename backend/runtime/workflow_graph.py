@@ -60,10 +60,16 @@ def next_ready_node(workflow: Workflow) -> Optional[WorkflowNode]:
     or reordered graphs.
     """
     by_id = {node.id: node for node in workflow.nodes}
+    graph = build_graph(workflow)
+    finished = (NodeStatus.COMPLETED, NodeStatus.FAILED, NodeStatus.SKIPPED)
 
-    for node_id in topological_order(workflow):
+    for node_id in nx.topological_sort(graph):
         node = by_id.get(node_id)
-        if node is not None and node.status in (NodeStatus.PENDING, NodeStatus.READY):
+        if node is None or node.status not in (NodeStatus.PENDING, NodeStatus.READY):
+            continue
+        # Only run a node once everything it depends on has finished.
+        predecessors = (by_id.get(p) for p in graph.predecessors(node_id))
+        if all(p is None or p.status in finished for p in predecessors):
             return node
 
     return None

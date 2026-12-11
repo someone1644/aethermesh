@@ -80,7 +80,7 @@ export default function WorkflowCanvas({ workflow, className }: { workflow: Work
 
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges)
-  const rfInstance = useRef<ReactFlowInstance | null>(null)
+  const rfInstance = useRef<ReactFlowInstance<Node<WorkflowNodeData>, Edge> | null>(null)
 
   // Sync state whenever the execution workflow state updates
   useEffect(() => {

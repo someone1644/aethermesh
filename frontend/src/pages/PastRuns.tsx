@@ -45,16 +45,18 @@ export default function PastRuns() {
     fetch(`${API_BASE}/history`)
       .then((res) => res.json())
       .then((data) => {
+        // Real runs only: mock fixtures belong to mock mode and would
+        // otherwise pad the history and skew the stats. Same-task runs are
+        // distinct runs, so de-duplicate by id alone.
         const backendRuns = Array.isArray(data) ? data : []
-        const merged = [...localRuns, ...backendRuns, ...mockPastRuns]
+        const merged = [...localRuns, ...backendRuns]
         const deduped = merged.filter((item, index, self) =>
-          index === self.findIndex((t) => t.summary.id === item.summary.id || t.summary.task === item.summary.task)
+          index === self.findIndex((t) => t.summary.id === item.summary.id)
         )
         setRuns(deduped)
       })
       .catch(() => {
-        const merged = [...localRuns, ...mockPastRuns]
-        setRuns(merged)
+        setRuns(localRuns)
       })
   }, [])
 

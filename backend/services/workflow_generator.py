@@ -217,9 +217,9 @@ class WorkflowGenerator:
         wf = Workflow()
         task_lower = task.lower()
 
-        is_security = any(k in task_lower for k in ["security", "audit", "vulnerability", "iam", "s3", "key", "express", "sql", "terraform"])
-        is_perf = any(k in task_lower for k in ["memory", "leak", "goroutine", "race", "benchmark", "optimize", "golang", "grpc"])
-        is_general = any(k in task_lower for k in ["analysis", "risk", "trade-off", "postmortem", "strategy", "report", "serverless"])
+        is_security = _mentions(task_lower, ["security", "audit", "vulnerability", "vulnerabilities", "iam", "s3", "api key", "secret", "express", "sql", "terraform"])
+        is_perf = _mentions(task_lower, ["memory", "leak", "goroutine", "race condition", "data race", "benchmark", "optimize", "golang", "grpc"])
+        is_general = _mentions(task_lower, ["analysis", "risk", "trade-off", "postmortem", "strategy", "report", "serverless"])
 
         if is_security:
             domain, artifact_type = "cybersecurity", "vulnerability report"
@@ -241,7 +241,7 @@ class WorkflowGenerator:
             WorkflowNode(name="Researcher", agent_type="researcher", metadata=dict(base_meta)),
         ]
 
-        is_critic = any(k in task_lower for k in ["challenge", "critic", "hallucination", "assumption", "probe"])
+        is_critic = _mentions(task_lower, ["challenge", "critic", "critique", "hallucination", "assumption", "assumptions", "probe"])
 
         if is_security:
             nodes.append(WorkflowNode(name="Security Auditor", agent_type="security_auditor", metadata=dict(base_meta)))
@@ -277,6 +277,12 @@ class WorkflowGenerator:
 # ---------------------------------------------------------------------------
 # Parse helper
 # ---------------------------------------------------------------------------
+
+def _mentions(text: str, keywords: List[str]) -> bool:
+    """Whole-word keyword match, so "key" no longer matches "monkey" and
+    "race" no longer matches "trace"."""
+    return any(re.search(rf"\b{re.escape(k)}\b", text) for k in keywords)
+
 
 def _parse_field(text: str, key: str) -> Optional[str]:
     """Return the value of a ``KEY: value`` line, or None."""

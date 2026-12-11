@@ -10,6 +10,7 @@ const EVENT_TYPES: EventType[] = [
   'node_added',
   'node_removed',
   'node_replaced',
+  'node_skipped',
   'policy_triggered',
   'workflow_completed',
 ]

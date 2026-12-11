@@ -10,6 +10,7 @@ const EVENT_COLOR: Record<EventType, string> = {
   node_added: 'bg-sky-400',
   node_removed: 'bg-red-400',
   node_replaced: 'bg-[var(--color-accent)]',
+  node_skipped: 'bg-gray-400',
   policy_triggered: 'bg-amber-400',
 }
 

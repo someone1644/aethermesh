@@ -11,8 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 class OptimizerAgent(BaseAgent):
-    """Analyzes algorithms for performance bottlenecks, memory leaks,
-    and high query complexity, then produces an optimization report."""
+    """Simulated placeholder: it profiles and optimizes nothing."""
 
     def __init__(self, gemini_client: Optional[object] = None) -> None:
         super().__init__("optimizer", gemini_client)
@@ -20,16 +19,18 @@ class OptimizerAgent(BaseAgent):
     def run(self, node: WorkflowNode) -> AgentResult:
         task: str = node.metadata.get("task", node.name)
 
-        conf_score = round(min(0.95, max(0.72, 0.83 + min(0.09, len(task) / 250.0))), 2)
+        # Simulated placeholder: it did no work, so it claims no confidence
+        # (and StateManager leaves it out of the run's confidence).
+        conf_score = 0.0
 
         raw = (
             "ARTIFACT_TYPE: optimization_report\n"
-            f"OPTIMIZATION ANALYSIS:\nOptimized performance profile for task: {task}\n\n"
+            f"OPTIMIZATION ANALYSIS:\nSIMULATED - nothing was profiled or optimized for task: {task}\n\n"
             "## Optimization Report\n"
-            "- Algorithmic Complexity: Reduced from O(N^2) to O(N log N)\n"
-            "- Memory Bounds: Applied pool limits to prevent connection leaks\n"
-            "- Execution Speed: +38% throughput improvement\n\n"
-            "EXPLANATION: OptimizerAgent streamlined execution paths and memory allocations.\n"
+            "- Algorithmic Complexity: NOT ANALYZED\n"
+            "- Memory Bounds: NOT CHECKED\n"
+            "- Execution Speed: NOT MEASURED\n\n"
+            "EXPLANATION: OptimizerAgent is a simulated placeholder; no optimization was performed.\n"
             f"CONFIDENCE: {conf_score:.2f}"
         )
 
@@ -39,6 +40,6 @@ class OptimizerAgent(BaseAgent):
             metadata={
                 "agent_type": "optimizer",
                 "node_id": node.id,
-                "throughput_gain": "38%",
+                "simulated": True,
             },
         )
