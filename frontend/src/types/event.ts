@@ -6,6 +6,8 @@ export type EventType =
   | 'node_removed'
   | 'node_replaced'
   | 'node_skipped'
+  | 'approval_requested'
+  | 'approval_resolved'
   | 'policy_triggered'
   | 'workflow_completed'
 

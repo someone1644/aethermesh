@@ -12,6 +12,8 @@ class EventType(str, Enum):
     NODE_REMOVED = "node_removed"
     NODE_REPLACED = "node_replaced"
     NODE_SKIPPED = "node_skipped"
+    APPROVAL_REQUESTED = "approval_requested"
+    APPROVAL_RESOLVED = "approval_resolved"
     POLICY_TRIGGERED = "policy_triggered"
     WORKFLOW_COMPLETED = "workflow_completed"
 class RuntimeEvent(BaseModel):

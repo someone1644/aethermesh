@@ -83,9 +83,14 @@ Each added step is spliced in directly after the step that triggered it, so it r
 * 📝 **`PlannerAgent`**, **`ResearcherAgent`**, **`CoderAgent`**, **`ReviewerAgent`**, **`EvaluatorAgent`**.
 
 ### 4. 🛑 Human-in-the-Loop (HITL) Interventions
-When high-risk policy mutations occur, execution enters a `paused_for_approval` state. The UI renders glowing intervention controls allowing human operators to approve mutations or abort execution live via `POST /execute/{id}/approve`.
+In live runs (started from the UI via `POST /execute/start`), a policy decision with priority `APPROVAL_MIN_PRIORITY` or higher (default 3: the missing-repository search and the timeout skip) **pauses the run** before the change is applied. The run's status becomes `paused_for_approval`, and the Run page shows what the policy proposes, with three buttons:
+* **Approve:** apply the change and continue.
+* **Reject:** continue without it; that policy is not asked again in this run.
+* **Abort Run:** skip all remaining steps and end the run as failed. Abort also works while a run is not paused.
 
-> **Not implemented yet:** the runtime never enters `paused_for_approval`, so these controls do not appear during real runs, and "Abort" does not stop the backend.
+If nobody answers within `APPROVAL_TIMEOUT_SECONDS` (default 300), the change is rejected and the run continues. Time spent waiting does not count toward the execution timeout. The synchronous `POST /execute` endpoint never pauses. Set `APPROVAL_MIN_PRIORITY=0` to turn approval off.
+
+API: `POST /execute/{id}/approve?action=approve|reject|abort`.
 
 ### 5. 💾 Replayable Audit Trails & SQLite Persistence
 Every execution state, confidence metric, and event log is persisted to SQLite (`aethermesh.db`). Navigate to **Past Runs** (`/runs`) or **Replay** (`/replay`) to inspect any past run frame-by-frame.
