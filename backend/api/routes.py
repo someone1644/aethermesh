@@ -49,6 +49,34 @@ _background_tasks: set[asyncio.Task] = set()
 
 _FINISHED = (ExecutionStatus.COMPLETED, ExecutionStatus.FAILED)
 
+# workflow_id -> {event_id: state snapshot taken when that event was
+# logged}. A client that connects to the stream after events were logged
+# gets each one with the state as it was then; attaching the current state
+# made a fast run's replayed events all say "completed" (and carry the
+# final confidence) while the UI was still stepping through them.
+_event_snapshots: dict[str, dict[str, dict]] = {}
+_snapshot_listeners: dict[str, object] = {}
+
+
+def _track_snapshots(state: ExecutionState) -> None:
+    workflow_id = state.workflow.id
+    snapshots: dict[str, dict] = {}
+    _event_snapshots[workflow_id] = snapshots
+
+    def record(event: RuntimeEvent) -> None:
+        # Runs synchronously on the engine thread at log time.
+        snapshots[event.id] = _state_snapshot(state)
+
+    _snapshot_listeners[workflow_id] = record
+    event_logger.add_listener(workflow_id, record)
+
+
+def _untrack_snapshots(workflow_id: str) -> None:
+    _event_snapshots.pop(workflow_id, None)
+    listener = _snapshot_listeners.pop(workflow_id, None)
+    if listener is not None:
+        event_logger.remove_listener(workflow_id, listener)
+
 
 def _evict_finished_runs() -> None:
     """Keep at most MAX_IN_MEMORY_RUNS finished runs in memory. Evicted
@@ -57,6 +85,7 @@ def _evict_finished_runs() -> None:
     excess = len(finished) - max(0, settings.MAX_IN_MEMORY_RUNS)
     for workflow_id in finished[:max(0, excess)]:
         _running_states.pop(workflow_id, None)
+        _untrack_snapshots(workflow_id)
         event_logger.forget(workflow_id)
         approval_gate.forget(workflow_id)
 
@@ -99,11 +128,6 @@ def _state_snapshot(state: ExecutionState) -> dict:
     }
 
 
-def _stream_payload(event: RuntimeEvent, state: ExecutionState) -> dict:
-    return {
-        "event": event.model_dump(mode="json"),
-        "state": _state_snapshot(state),
-    }
 
 def _load_saved_state(workflow_id: str) -> ExecutionState | None:
     saved = get_run_by_id(workflow_id)
@@ -324,6 +348,7 @@ async def start_execute(body: TaskRequest):
     workflow = await asyncio.to_thread(workflow_generator.generate, task)
     state = ExecutionState(task=task, workflow=workflow)
     _running_states[workflow.id] = state
+    _track_snapshots(state)
 
     engine = RuntimeEngine(
         policy_engine=_build_policy_engine(),
@@ -380,8 +405,14 @@ async def stream_execute(workflow_id: str):
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue = asyncio.Queue()
 
+    snapshots = _event_snapshots.get(workflow_id, {})
+
+    def payload_for(event: RuntimeEvent) -> dict:
+        snapshot = snapshots.get(event.id) or _state_snapshot(state)
+        return {"event": event.model_dump(mode="json"), "state": snapshot}
+
     def on_event(event: RuntimeEvent) -> None:
-        loop.call_soon_threadsafe(queue.put_nowait, _stream_payload(event, state))
+        loop.call_soon_threadsafe(queue.put_nowait, payload_for(event))
 
     # Register the listener BEFORE snapshotting state.events. Doing it the
     # other way round leaves a gap where an event logged between the
@@ -397,7 +428,7 @@ async def stream_execute(workflow_id: str):
     async def _generate() -> AsyncGenerator[dict, None]:
         try:
             for event in caught_up:
-                yield {"data": json.dumps(_stream_payload(event, state))}
+                yield {"data": json.dumps(payload_for(event))}
                 if event.event_type == EventType.WORKFLOW_COMPLETED:
                     return
 
