@@ -50,6 +50,7 @@ Guidelines:
 - Include a "researcher" node when information gathering is required.
 - Select domain specialists based on the task:
   * For security, vulnerability, IAM, S3, or audit tasks: include "security_auditor" and "sandbox_runner".
+    If the plan has a "coder", put "security_auditor" after the coder and sandbox_runner so it audits the real code.
   * For performance, concurrency, memory leak, or goroutine tasks: include "optimizer" and "sandbox_runner".
   * For risk evaluation, business strategy, or trade-off analysis: include "analyst" and "summarizer".
   * For challenging assumptions, hallucination detection, or adversarial audits: include "critic".
@@ -171,7 +172,7 @@ class WorkflowGenerator:
         workflow = Workflow()
         previous_id: Optional[str] = None
 
-        for raw_node in node_defs:
+        for raw_node in _audit_after_code(node_defs):
             agent_type: str = str(raw_node.get("agent_type", "planner"))
             name: str = str(raw_node.get("name", agent_type.capitalize()))
             node_meta: Dict[str, Any] = raw_node.get("metadata", {}) or {}
@@ -244,9 +245,11 @@ class WorkflowGenerator:
         is_critic = _mentions(task_lower, ["challenge", "critic", "critique", "hallucination", "assumption", "assumptions", "probe"])
 
         if is_security:
-            nodes.append(WorkflowNode(name="Security Auditor", agent_type="security_auditor", metadata=dict(base_meta)))
+            # Coder first, so the auditor reviews real code (and the
+            # sandbox result) rather than only the plan.
             nodes.append(WorkflowNode(name="Coder", agent_type="coder", metadata=dict(base_meta)))
             nodes.append(WorkflowNode(name="Sandbox Runner", agent_type="sandbox_runner", metadata=dict(base_meta)))
+            nodes.append(WorkflowNode(name="Security Auditor", agent_type="security_auditor", metadata=dict(base_meta)))
         elif is_perf:
             nodes.append(WorkflowNode(name="Optimizer", agent_type="optimizer", metadata=dict(base_meta)))
             nodes.append(WorkflowNode(name="Coder", agent_type="coder", metadata=dict(base_meta)))
@@ -277,6 +280,25 @@ class WorkflowGenerator:
 # ---------------------------------------------------------------------------
 # Parse helper
 # ---------------------------------------------------------------------------
+
+def _audit_after_code(node_defs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Move any security_auditor that Gemini placed before the code into
+    the slot right after the last coder / sandbox_runner, so it audits the
+    code that was actually written. Plans without a coder are unchanged."""
+    def kind(d: Dict[str, Any]) -> str:
+        return str(d.get("agent_type", ""))
+
+    code_positions = [i for i, d in enumerate(node_defs) if kind(d) in ("coder", "sandbox_runner")]
+    if not code_positions:
+        return list(node_defs)
+    last_code = code_positions[-1]
+    early = [d for i, d in enumerate(node_defs) if kind(d) == "security_auditor" and i < last_code]
+    if not early:
+        return list(node_defs)
+    rest = [d for d in node_defs if not any(d is e for e in early)]
+    insert_at = max(i for i, d in enumerate(rest) if kind(d) in ("coder", "sandbox_runner")) + 1
+    return rest[:insert_at] + early + rest[insert_at:]
+
 
 def _mentions(text: str, keywords: List[str]) -> bool:
     """Whole-word keyword match, so "key" no longer matches "monkey" and
