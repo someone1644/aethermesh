@@ -117,9 +117,13 @@ class EvaluatorAgent(BaseAgent):
 
 
 # ---------------------------------------------------------------------------
-# Local deterministic fallback — heuristic multi-dimensional scoring
-# Combined with repo synergy and length metrics
+# Local fallback: no score
 # ---------------------------------------------------------------------------
+# Without a model there is no way to judge whether the artifact is correct.
+# The old fallback turned length and "how many agents ran" into ~0.85-0.90
+# quality scores, which made every offline run look confident. Now it
+# reports only facts it can check and marks itself unscored, so it is left
+# out of the run's confidence.
 
 def _local_evaluate(
     artifact: str,
@@ -131,66 +135,34 @@ def _local_evaluate(
     rate_limited: bool,
 ) -> AgentResult:
     text = (artifact or "").strip()
-
-    # 1. Synergy & length metrics from repo scoring math
-    char_len = len(text)
-    length_score = min(1.0, max(0.40, char_len / 750.0))
-    active_agents = len([k for k, v in shared.items() if v])
-    synergy_score = min(1.0, 0.40 + (active_agents * 0.12))
-
-    has_plan = bool(shared.get("planner"))
-    has_research = bool(shared.get("researcher"))
-    has_review = bool(shared.get("reviewer"))
     has_code = "```" in text
-    has_structure = ("##" in text or "OUTPUT:" in text or "|" in text)
-
-    # 2. Multi-dimensional score calculation integrating synergy and length metrics
-    technical_quality = min(0.95, (length_score * 0.4) + (synergy_score * 0.3) + 0.25 + (0.07 if has_code else 0.0))
-    reasoning = min(0.90, 0.45 + (0.25 if has_structure else 0.10) + 0.15 * int(has_plan) + 0.10 * int(has_research))
-    domain_correctness = min(0.90, 0.50 + (synergy_score * 0.2) + 0.15 * int(has_research) + 0.13 * int(domain != "general problem-solving"))
-    hallucination_risk = max(0.05, 0.40 - 0.15 * int(has_research) - 0.10 * int(has_plan))
-    maintainability = 0.45 if ("TODO" in text or char_len < 100) else min(0.90, 0.55 + length_score * 0.30)
-
-    overall = round(
-        technical_quality * 0.30
-        + reasoning * 0.20
-        + domain_correctness * 0.25
-        + (1.0 - hallucination_risk) * 0.10
-        + maintainability * 0.15,
-        3,
-    )
-    note = " (rate-limited)" if rate_limited else " (local)"
+    has_todo = "TODO" in text
+    contributors = [k for k, v in shared.items() if v]
+    reason = "Gemini was rate-limited or failed" if rate_limited else "no Gemini API key is configured"
 
     raw = (
-        f"TECHNICAL_QUALITY: {technical_quality:.2f}\n"
-        f"REASONING: {reasoning:.2f}\n"
-        f"DOMAIN_CORRECTNESS: {domain_correctness:.2f}\n"
-        f"HALLUCINATION_RISK: {hallucination_risk:.2f}\n"
-        f"MAINTAINABILITY: {maintainability:.2f}\n"
-        f"OVERALL_CONFIDENCE: {overall:.3f}\n"
-        f"FEEDBACK: Multi-dimensional evaluation for {domain} {artifact_type}{note}. "
-        f"Scores weighted by artifact length ({char_len} chars), agent synergy ({active_agents} active agents), "
-        f"context availability (plan={'yes' if has_plan else 'no'}, research={'yes' if has_research else 'no'}), "
-        f"and structural quality markers."
+        "EVALUATION: UNSCORED\n"
+        f"REASON: {reason}, so the artifact's quality was not judged.\n"
+        "OBSERVATIONS (facts only, not a quality score):\n"
+        f"- Artifact length: {len(text)} characters\n"
+        f"- Contains code blocks: {'yes' if has_code else 'no'}\n"
+        f"- Contains TODO placeholders: {'yes' if has_todo else 'no'}\n"
+        f"- Agents with output: {', '.join(contributors) or 'none'}\n"
+        "CONFIDENCE: n/a"
     )
 
     return AgentResult(
         answer=raw,
-        confidence=overall,
+        confidence=0.0,
         metadata={
             "node_id": node_id,
             "domain": domain,
             "artifact_type": artifact_type,
-            "technical_quality": round(technical_quality, 2),
-            "reasoning": round(reasoning, 2),
-            "domain_correctness": round(domain_correctness, 2),
-            "hallucination_risk": round(hallucination_risk, 2),
-            "maintainability": round(maintainability, 2),
-            "overall_confidence": overall,
-            "completeness": round(min(1.0, (length_score * 0.5) + (synergy_score * 0.5)), 2),
-            "correctness": round(min(1.0, ((1.0 if has_code else 0.65) * 0.6) + (0.4 if "TODO" not in text else 0.1)), 2),
-            "clarity": round(min(1.0, ((1.0 if has_structure else 0.50) * 0.7) + (0.3 if char_len > 150 else 0.1)), 2),
-            "feedback": f"Multi-dimensional evaluation for {domain} {artifact_type}{note}.",
+            # Left out of the run's confidence by StateManager.
+            "unscored": True,
+            "artifact_chars": len(text),
+            "has_code": has_code,
+            "has_todo": has_todo,
             "rate_limited": rate_limited,
             "local_fallback": True,
         },
