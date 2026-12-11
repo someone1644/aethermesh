@@ -9,8 +9,9 @@ function useTypewriter(text: string, speedMs: number): string {
   const prevTextRef = useRef('')
 
   useEffect(() => {
-    if (text === prevTextRef.current) return
-
+    // No early return when the text is unchanged: React StrictMode runs
+    // effects twice (mount, cleanup, mount), and returning early on the
+    // second run left the interval cleared, so the result never appeared.
     if (!text || !text.startsWith(prevTextRef.current)) {
       indexRef.current = 0
       setDisplayed('')
@@ -18,6 +19,10 @@ function useTypewriter(text: string, speedMs: number): string {
     prevTextRef.current = text
 
     if (!text) return
+    if (indexRef.current >= text.length) {
+      setDisplayed(text)
+      return
+    }
 
     const id = setInterval(() => {
       indexRef.current += 1

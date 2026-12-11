@@ -1,4 +1,4 @@
-import { useMemo, useEffect, useRef } from 'react'
+import { useCallback, useMemo, useEffect, useRef } from 'react'
 import {
   ReactFlow,
   Background,
@@ -8,6 +8,7 @@ import {
   useEdgesState,
   type Edge,
   type Node,
+  type NodeChange,
   type ReactFlowInstance,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
@@ -19,8 +20,46 @@ import WorkflowEdge from './WorkflowEdge'
 const nodeTypes = { workflowNode: WorkflowNode }
 const edgeTypes = { workflowEdge: WorkflowEdge }
 
+const COLUMN_WIDTH = 260
+const ROW_HEIGHT = 130
+const ORIGIN = { x: 50, y: 80 }
+
 /**
- * Calculates progressive real-time positions for visible nodes in a clean multi-column grid/tree topology.
+ * Column of each node = its depth in the workflow graph (longest path from
+ * a start node), so a step a policy splices in mid-run is drawn where it
+ * actually runs, and everything after it shifts right. Nodes at the same
+ * depth (parallel branches) are stacked in rows.
+ */
+function computeDepths(workflow: Workflow): Map<string, number> {
+  const ids = new Set(workflow.nodes.map((n) => n.id))
+  const preds = new Map<string, string[]>()
+  for (const id of ids) preds.set(id, [])
+  for (const e of workflow.edges) {
+    if (ids.has(e.source) && ids.has(e.target)) preds.get(e.target)!.push(e.source)
+  }
+
+  const depth = new Map<string, number>()
+  const visiting = new Set<string>()
+  const visit = (id: string): number => {
+    const known = depth.get(id)
+    if (known !== undefined) return known
+    // A cycle should never reach the UI (the runtime rejects them), but
+    // guard anyway rather than recursing forever.
+    if (visiting.has(id)) return 0
+    visiting.add(id)
+    const parents = preds.get(id) ?? []
+    const d = parents.length ? Math.max(...parents.map(visit)) + 1 : 0
+    visiting.delete(id)
+    depth.set(id, d)
+    return d
+  }
+  for (const id of ids) visit(id)
+  return depth
+}
+
+/**
+ * Positions for the visible nodes. Nodes reveal progressively: the first
+ * node always, others once they leave 'pending' (or become current).
  */
 function computeProgressiveLayout(workflow: Workflow): { nodes: Node<WorkflowNodeData>[]; edges: Edge[] } {
   const allNodes = workflow.nodes
@@ -28,23 +67,22 @@ function computeProgressiveLayout(workflow: Workflow): { nodes: Node<WorkflowNod
     return { nodes: [], edges: [] }
   }
 
-  // Progressive Node Visibility: Always start with Planner (index 0).
-  // Child nodes progressively reveal as they transition to ready, active, completed, or failed.
   const visibleNodes = allNodes.filter(
     (n, i) => i === 0 || n.status !== 'pending' || workflow.current_node === n.id
   )
 
-  // Group nodes into topological columns
-  const nodes: Node<WorkflowNodeData>[] = visibleNodes.map((n, i) => {
-    // Column x-offset: 260px per step
-    const col = i
-    // Row y-offset: stagger alternate nodes for visual tree balance
-    const row = (i % 2) * 110
+  const depths = computeDepths(workflow)
+  const rowsUsed = new Map<number, number>()
+
+  const nodes: Node<WorkflowNodeData>[] = visibleNodes.map((n) => {
+    const col = depths.get(n.id) ?? 0
+    const row = rowsUsed.get(col) ?? 0
+    rowsUsed.set(col, row + 1)
 
     return {
       id: n.id,
       type: 'workflowNode',
-      position: { x: col * 260 + 50, y: row + 80 },
+      position: { x: ORIGIN.x + col * COLUMN_WIDTH, y: ORIGIN.y + row * ROW_HEIGHT },
       data: {
         label: n.name,
         agentType: n.agent_type,
@@ -78,7 +116,17 @@ export default function WorkflowCanvas({ workflow, className }: { workflow: Work
     [workflow]
   )
 
-  const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes)
+  const [nodes, setNodes, onNodesChangeBase] = useNodesState(initialNodes)
+  const draggedIds = useRef(new Set<string>())
+  const onNodesChange = useCallback(
+    (changes: NodeChange<Node<WorkflowNodeData>>[]) => {
+      for (const change of changes) {
+        if (change.type === 'position' && change.dragging) draggedIds.current.add(change.id)
+      }
+      onNodesChangeBase(changes)
+    },
+    [onNodesChangeBase],
+  )
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges)
   const rfInstance = useRef<ReactFlowInstance<Node<WorkflowNodeData>, Edge> | null>(null)
 
@@ -86,12 +134,13 @@ export default function WorkflowCanvas({ workflow, className }: { workflow: Work
   useEffect(() => {
     const { nodes: updatedNodes, edges: updatedEdges } = computeProgressiveLayout(workflow)
 
-    // Preserve user-dragged node positions if node already exists
+    // Keep positions only for nodes the user dragged; everything else
+    // follows the layout, so nodes shift right when a step is inserted.
     setNodes((existingNodes) => {
       const existingPosMap = new Map(existingNodes.map((n) => [n.id, n.position]))
       return updatedNodes.map((newN) => {
         const existingPos = existingPosMap.get(newN.id)
-        if (existingPos) {
+        if (existingPos && draggedIds.current.has(newN.id)) {
           return { ...newN, position: existingPos }
         }
         return newN
