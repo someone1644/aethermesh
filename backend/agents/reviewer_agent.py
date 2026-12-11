@@ -28,7 +28,9 @@ RESPONSIBILITIES
    missing imports, placeholders/TODOs, and anything that would not run.
 3. For prose artifacts: check correctness, completeness and unsupported claims.
 4. Only report issues you can point to in the artifact. Do not invent issues.
-5. You cannot execute code; do not claim you did.
+5. You cannot execute code; do not claim you did. If sandbox_execution is
+   provided, it is real output from running the code: treat a failure,
+   timeout or traceback there as a confirmed issue.
 
 VERDICT RULES
 - APPROVE: solves the task; at most minor issues.
@@ -69,6 +71,7 @@ class ReviewerAgent(BaseAgent):
         if self.gemini is None or not getattr(self.gemini, "has_api_key", False):
             return _local_review(artifact, domain, artifact_type, node.id, rate_limited=False)
 
+        sandbox = node.metadata.get("shared_context", {}).get("sandbox_runner", "")
         prompt = (
             f"{_SYSTEM_PROMPT}\n"
             f"task: {task}\n"
@@ -76,6 +79,12 @@ class ReviewerAgent(BaseAgent):
             f"artifact_type: {artifact_type}\n\n"
             f"artifact:\n{excerpt(artifact, max_chars=8000) or '(empty)'}\n"
         )
+        if sandbox:
+            # Real execution output: a failure here is hard evidence.
+            prompt += (
+                "\nsandbox_execution (the artifact's Python was actually run):\n"
+                f"{excerpt(sandbox, max_chars=2000)}\n"
+            )
         try:
             raw = self.gemini.generate(prompt, temperature=0.1, max_output_tokens=2048)
         except GeminiRateLimitError as exc:
