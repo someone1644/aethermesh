@@ -12,8 +12,8 @@ logger = logging.getLogger(__name__)
 
 
 class AnalystAgent(BaseAgent):
-    """Performs trade-off analysis, risk evaluation, pros/cons comparisons,
-    and strategic recommendations for non-coding business/research tasks."""
+    """Simulated placeholder: returns a fixed trade-off/risk template and
+    analyzes nothing about the task."""
 
     def __init__(self, gemini_client: Optional[object] = None) -> None:
         super().__init__("analyst", gemini_client)
@@ -26,13 +26,16 @@ class AnalystAgent(BaseAgent):
         plan_excerpt = excerpt(shared.get("planner", ""), max_chars=600)
         research_excerpt = excerpt(shared.get("researcher", ""), max_chars=600)
 
-        conf_score = round(min(0.96, max(0.72, 0.82 + (0.05 if plan_excerpt else 0) + (0.05 if research_excerpt else 0))), 2)
+        # Simulated placeholder: the analysis below is a fixed template, not
+        # an analysis of this task, so it claims no confidence.
+        conf_score = 0.0
 
         raw = (
             "ARTIFACT_TYPE: strategic_analysis\n"
             f"DOMAIN: {domain}\n\n"
             f"## Strategic Analysis Report\n"
             f"Task: {task}\n\n"
+            "SIMULATED - the tables below are a fixed template; this task was not analyzed.\n\n"
             "### Trade-off Analysis\n"
             "| Dimension         | Option A (Current Approach) | Option B (Alternative)      |\n"
             "|-------------------|-----------------------------|--------------------------|\n"
@@ -63,6 +66,6 @@ class AnalystAgent(BaseAgent):
                 "agent_type": "analyst",
                 "node_id": node.id,
                 "domain": domain,
-                "recommendation": "proceed",
+                "simulated": True,
             },
         )

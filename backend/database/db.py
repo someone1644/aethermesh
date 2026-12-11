@@ -3,11 +3,18 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-DB_PATH = Path(__file__).parent.parent / "aethermesh.db"
+from config import settings
+
+_DEFAULT_DB_PATH = Path(__file__).parent.parent / "aethermesh.db"
+
+
+def db_path() -> Path:
+    """Read at call time so tests can point it at a temporary file."""
+    return Path(settings.DATABASE_PATH) if settings.DATABASE_PATH else _DEFAULT_DB_PATH
 
 
 def get_connection() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(db_path())
     conn.row_factory = sqlite3.Row
     return conn
 

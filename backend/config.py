@@ -14,6 +14,16 @@ class Settings(BaseSettings):
     GEMINI_MODEL: str = "gemini-2.5-flash"
     GEMINI_AGENT_DELAY_SECONDS: float = 2.0
     GEMINI_RATE_LIMIT_COOLDOWN_SECONDS: float = 60.0
+    # Per-request timeout for Gemini calls, so a hung request cannot stall
+    # a run (and its worker thread) forever.
+    GEMINI_TIMEOUT_SECONDS: float = 60.0
+
+    # SQLite file for run history. Empty means backend/aethermesh.db.
+    DATABASE_PATH: str = ""
+
+    # How many finished runs to keep in memory for the live endpoints;
+    # older ones are still served from SQLite.
+    MAX_IN_MEMORY_RUNS: int = 50
 
     # --- TEMPORARY DEBUG HOOK — REMOVE BEFORE DEMO ---
     # Forces specific recovery-policy scenarios to occur on every run, for

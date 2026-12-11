@@ -33,7 +33,7 @@ export interface ExecutionState {
   metrics: ExecutionMetrics
 }
 
-export type DecisionAction = 'none' | 'add' | 'remove' | 'replace'
+export type DecisionAction = 'none' | 'add' | 'remove' | 'replace' | 'skip'
 
 export interface RuntimeDecision {
   action: DecisionAction

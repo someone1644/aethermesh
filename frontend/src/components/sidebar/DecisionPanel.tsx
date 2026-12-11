@@ -82,6 +82,7 @@ const ACTION_LABEL: Record<string, string> = {
   add: 'Added node',
   remove: 'Removed node',
   replace: 'Replaced node',
+  skip: 'Skipped remaining steps',
   none: 'No action',
 }
 

@@ -64,6 +64,23 @@ export function applyEventToWorkflow(workflow: Workflow, event: RuntimeEvent): W
       const name = (event.details.name as string) || 'New step'
       const agentType = (event.details.agent_type as string) || 'planner'
       const newNode = makeNode(id, name, agentType, 'ready')
+      // The runtime splices the node in as after -> node -> each of before.
+      // Draw the same edges; older events without these fields fall back to
+      // hanging the node off the last one.
+      const after = event.details.after as string | null | undefined
+      const before = Array.isArray(event.details.before) ? (event.details.before as string[]) : []
+      if (after) {
+        const kept = workflow.edges.filter((e) => !(e.source === after && before.includes(e.target)))
+        return {
+          ...workflow,
+          nodes: [...workflow.nodes, newNode],
+          edges: [
+            ...kept,
+            { source: after, target: id },
+            ...before.map((target) => ({ source: id, target })),
+          ],
+        }
+      }
       const lastId = workflow.nodes[workflow.nodes.length - 1]?.id
       return {
         ...workflow,
@@ -89,6 +106,7 @@ export function applyEventToWorkflow(workflow: Workflow, event: RuntimeEvent): W
         })),
       }
     }
+    case 'node_skipped':
     case 'node_removed': {
       // A removed node was bypassed, not failed — keep it (and its edges)
       // visible in the diagram as 'skipped' rather than deleting it outright.

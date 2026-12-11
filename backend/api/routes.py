@@ -41,12 +41,35 @@ router = APIRouter()
 # single-process dev/demo deployment, not meant to survive a restart.
 _running_states: dict[str, ExecutionState] = {}
 
+# Strong references to background runs: asyncio keeps only weak references
+# to tasks, so an unreferenced task can be garbage-collected mid-run.
+_background_tasks: set[asyncio.Task] = set()
+
+_FINISHED = (ExecutionStatus.COMPLETED, ExecutionStatus.FAILED)
+
+
+def _evict_finished_runs() -> None:
+    """Keep at most MAX_IN_MEMORY_RUNS finished runs in memory. Evicted
+    runs are already saved to SQLite and are served from there."""
+    finished = [wid for wid, st in _running_states.items() if st.status in _FINISHED]
+    excess = len(finished) - max(0, settings.MAX_IN_MEMORY_RUNS)
+    for workflow_id in finished[:max(0, excess)]:
+        _running_states.pop(workflow_id, None)
+        event_logger.forget(workflow_id)
+
+
+def _persist(state: ExecutionState) -> None:
+    try:
+        save_run(state.workflow.id, state.model_dump(mode="json"))
+    except Exception:
+        logger.exception("Failed to save run %r to SQLite.", state.workflow.id)
+
 
 def _build_policy_engine() -> PolicyEngine:
     # --- TEMPORARY DEBUG HOOK — REMOVE BEFORE DEMO ---
     # Forces ExecutionTimeoutPolicy to trip on (almost) every run by
     # dropping its threshold near zero, instead of making a step sleep
-    # past the real 30s default — same visible outcome, far less waiting.
+    # past the real 120s default — same visible outcome, far less waiting.
     timeout_seconds = (
         0.001 if settings.DEBUG_FORCE_SCENARIO == "timeout" else None
     )
@@ -78,6 +101,11 @@ def _stream_payload(event: RuntimeEvent, state: ExecutionState) -> dict:
         "event": event.model_dump(mode="json"),
         "state": _state_snapshot(state),
     }
+
+def _load_saved_state(workflow_id: str) -> ExecutionState | None:
+    saved = get_run_by_id(workflow_id)
+    return ExecutionState.model_validate(saved) if saved else None
+
 
 # -----------------------------------------------------------------------
 # Health / info
@@ -117,8 +145,9 @@ async def execute_task(body: TaskRequest):
         raise HTTPException(status_code=400, detail="Task must not be empty.")
 
     try:
-        # 1. Generate workflow
-        workflow = workflow_generator.generate(task)
+        # 1. Generate workflow (a blocking Gemini call: keep it off the
+        # event loop so other requests are not frozen meanwhile)
+        workflow = await asyncio.to_thread(workflow_generator.generate, task)
 
         # 2. Build execution state
         state = ExecutionState(task=task, workflow=workflow)
@@ -137,10 +166,7 @@ async def execute_task(body: TaskRequest):
         result = await asyncio.to_thread(engine.execute, state)
 
         # Save run to SQLite database
-        try:
-            save_run(result.workflow.id, result.model_dump(mode="json"))
-        except Exception:
-            logger.exception("Failed to save run to SQLite database.")
+        await asyncio.to_thread(_persist, result)
 
         # 6. Return serialized ExecutionState
         return result.model_dump(mode="json")
@@ -253,7 +279,7 @@ async def get_workflow_graph(workflow_id: str):
     executes against — so this stays consistent with actual execution
     order by construction rather than being a separately-maintained view.
     """
-    state = _running_states.get(workflow_id)
+    state = _running_states.get(workflow_id) or _load_saved_state(workflow_id)
     if state is None:
         raise HTTPException(status_code=404, detail="Unknown workflow_id.")
     return to_node_link_data(state.workflow)
@@ -276,7 +302,7 @@ async def start_execute(body: TaskRequest):
     if not task:
         raise HTTPException(status_code=400, detail="Task must not be empty.")
 
-    workflow = workflow_generator.generate(task)
+    workflow = await asyncio.to_thread(workflow_generator.generate, task)
     state = ExecutionState(task=task, workflow=workflow)
     _running_states[workflow.id] = state
 
@@ -300,8 +326,14 @@ async def start_execute(body: TaskRequest):
                 EventType.WORKFLOW_COMPLETED,
                 "Workflow execution failed.",
             )
+        # Live runs used to be kept only in memory, so /history never
+        # showed them and they vanished on restart.
+        await asyncio.to_thread(_persist, state)
+        _evict_finished_runs()
 
-    asyncio.create_task(_run())
+    task_handle = asyncio.create_task(_run())
+    _background_tasks.add(task_handle)
+    task_handle.add_done_callback(_background_tasks.discard)
 
     return {
         "workflow_id": workflow.id,
@@ -361,6 +393,9 @@ async def stream_execute(workflow_id: str):
 async def get_execute_state(workflow_id: str):
     """Poll the current (or final) ExecutionState for a background run."""
     state = _running_states.get(workflow_id)
-    if state is None:
+    if state is not None:
+        return state.model_dump(mode="json")
+    saved = get_run_by_id(workflow_id)
+    if saved is None:
         raise HTTPException(status_code=404, detail="Unknown workflow_id.")
-    return state.model_dump(mode="json")
+    return saved

@@ -24,6 +24,9 @@ export function derivePolicyDecisions(events: RuntimeEvent[]): RuntimeDecision[]
     } else if (next?.event_type === 'node_removed') {
       action = 'remove'
       target_node = (next.details.node_id as string) ?? null
+    } else if (next?.event_type === 'node_skipped') {
+      action = 'skip'
+      target_node = (next.details.node_id as string) ?? null
     }
 
     decisions.push({

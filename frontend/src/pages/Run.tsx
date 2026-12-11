@@ -46,13 +46,10 @@ export default function Run() {
 
   const isPaused = executionState.status === 'paused_for_approval'
 
-  // Result panel only makes sense once the final producing step is queued
-  // up to run — before that there's nothing to show it for.
-  const nodes = executionState.workflow.nodes
-  const lastNode = nodes[nodes.length - 1]
-  const showResultPanel = lastNode
-    ? ['ready', 'active', 'completed', 'failed'].includes(lastNode.status)
-    : false
+  // Show the result panel once the run has finished. Keying it off the last
+  // node in the list opened it early, because policies append recovery
+  // nodes to the end of the list as soon as they are added.
+  const showResultPanel = ['completed', 'failed'].includes(executionState.status)
 
   return (
     <div className="flex h-screen">

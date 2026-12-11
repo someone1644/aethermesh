@@ -29,7 +29,9 @@ class DebuggerAgent(BaseAgent):
             "    return True\n"
             "```"
         )
-        conf_score = round(min(0.96, max(0.70, 0.86 + min(0.08, len(task) / 250.0))), 2)
+        # Simulated placeholder: it did no work, so it claims no confidence
+        # (and StateManager leaves it out of the run's confidence).
+        conf_score = 0.0
 
         raw = (
             "ARTIFACT_TYPE: debug_patch\n"

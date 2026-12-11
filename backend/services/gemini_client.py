@@ -73,8 +73,13 @@ class GeminiClient:
             raise ValueError("No valid GEMINI_API_KEY configured.")
         if self._client is None:
             from google import genai  # noqa: PLC0415
+            from google.genai import types  # noqa: PLC0415
 
-            self._client = genai.Client(api_key=self.api_key)
+            timeout_ms = int(max(1.0, settings.GEMINI_TIMEOUT_SECONDS) * 1000)
+            self._client = genai.Client(
+                api_key=self.api_key,
+                http_options=types.HttpOptions(timeout=timeout_ms),
+            )
         return self._client
 
     def generate(

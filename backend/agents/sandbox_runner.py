@@ -19,7 +19,9 @@ class SandboxRunnerAgent(BaseAgent):
     def run(self, node: WorkflowNode) -> AgentResult:
         task: str = node.metadata.get("task", node.name)
 
-        conf_score = round(min(0.98, max(0.78, 0.90 + min(0.06, len(task) / 200.0))), 2)
+        # Simulated placeholder: it did no work, so it claims no confidence
+        # (and StateManager leaves it out of the run's confidence).
+        conf_score = 0.0
 
         raw = (
             "ARTIFACT_TYPE: sandbox_verification\n"

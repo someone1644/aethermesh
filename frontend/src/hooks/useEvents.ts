@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import { useRuntimeStore } from '../store/runtimeStore'
 import { subscribeToEvents, subscribeToExecution, type ExecutionStreamPayload } from '../api/events'
-import { startTask } from '../api/client'
+import { getExecution, startTask } from '../api/client'
 import { USE_MOCKS } from '../api/runtime'
 import { completedExecutionState } from '../mocks/executionState'
 import { initialWorkflow } from '../lib/workflowEvents'
@@ -89,6 +89,26 @@ export function useEvents() {
               },
             )
           })
+
+          // The stream can close without a workflow_completed event (network
+          // blip, server restart). Ask the backend for the run's real state
+          // instead of leaving it stuck on "running".
+          if (useRuntimeStore.getState().executionState.status === 'running') {
+            try {
+              const final = await getExecution(workflow_id)
+              patchExecutionState({
+                status: normalizeStatus(final.status),
+                confidence: final.confidence,
+                final_output: final.final_output,
+                metrics: final.metrics,
+              })
+            } catch {
+              patchExecutionState({
+                status: 'failed',
+                final_output: 'Lost connection to the runtime before the run finished.',
+              })
+            }
+          }
         } catch (err) {
           const message = err instanceof Error ? err.message : 'Task execution failed.'
           patchExecutionState({ status: 'failed', final_output: message })
