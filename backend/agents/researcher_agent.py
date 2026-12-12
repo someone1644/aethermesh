@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Optional
 
 from agents.base_agent import BaseAgent
@@ -11,6 +12,7 @@ from config import settings
 from models.agent_result import AgentResult
 from models.node import WorkflowNode
 from services.gemini_client import GeminiClient, GeminiRateLimitError
+from services.repo_search import search_repositories
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +36,8 @@ RESPONSIBILITIES
 3. Identify concrete unknowns that cannot be resolved without additional information.
 4. Surface any conflicting evidence or contradictory domain knowledge.
 5. Flag information that is missing but required to complete the task confidently.
-6. Estimate how many authoritative sources support the findings.
+6. Use Google Search to check facts against current, authoritative pages.
+   Reference repositories, if listed, were found on GitHub for this task.
 7. Return a confidence score reflecting overall research certainty, not task difficulty.
 
 BOUNDARIES
@@ -57,7 +60,6 @@ CONFLICTING_EVIDENCE:
 - <conflict 1 — describe the tension> (or "- None" if absent)
 MISSING_INFORMATION:
 - <what additional data would improve confidence>
-SOURCES: <integer — estimated number of authoritative sources>
 CONTRADICTION_SCORE: <float 0.0-1.0 — 0 means no contradictions>
 CONFIDENCE: <float 0.0-1.0>
 
@@ -81,8 +83,10 @@ class ResearcherAgent(BaseAgent):
         shared = node.metadata.get("shared_context", {})
         prior_plan = excerpt(shared.get("planner", ""), max_chars=800)
 
+        repos = _find_repositories(task, node, shared.get("planner", ""))
+
         if self.gemini is None or not getattr(self.gemini, "has_api_key", True):
-            return _local_research(task, domain, node.id, rate_limited=False)
+            return _local_research(task, domain, node.id, repos, rate_limited=False)
 
         prompt = (
             f"{_SYSTEM_PROMPT}\n\n"
@@ -90,35 +94,98 @@ class ResearcherAgent(BaseAgent):
             f"domain: {domain}\n"
             f"prior_plan:\n{prior_plan or '(not available)'}\n"
         )
+        if repos:
+            prompt += "reference_repositories:\n" + "\n".join(
+                f"- {r['name']} ({r['stars']} stars): {r['description']}" for r in repos
+            ) + "\n"
 
+        grounded = True
         try:
-            raw = self.gemini.generate(prompt, temperature=0.25)
+            raw, web_sources = self.gemini.generate_grounded(prompt, temperature=0.25)
         except GeminiRateLimitError as exc:
             logger.warning("ResearcherAgent rate limited: %s", exc)
-            return _local_research(task, domain, node.id, rate_limited=True)
+            return _local_research(task, domain, node.id, repos, rate_limited=True)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("ResearcherAgent Gemini call failed: %s", exc)
-            return _local_research(task, domain, node.id, rate_limited=True)
+            # Grounding can be unavailable for a model or key; research
+            # without it rather than not at all (and count no web sources).
+            logger.warning("ResearcherAgent grounded call failed, retrying without search: %s", exc)
+            grounded = False
+            try:
+                raw, web_sources = self.gemini.generate(prompt, temperature=0.25), []
+            except GeminiRateLimitError:
+                return _local_research(task, domain, node.id, repos, rate_limited=True)
+            except Exception as exc2:  # noqa: BLE001
+                logger.warning("ResearcherAgent Gemini call failed: %s", exc2)
+                return _local_research(task, domain, node.id, repos, rate_limited=True)
 
         confidence = parse_float(raw, "CONFIDENCE", default=0.80)
-        sources = parse_int(raw, "SOURCES", default=3)
         contradiction = parse_float(raw, "CONTRADICTION_SCORE", default=0.1)
+        # The source count is what was actually retrieved, never the
+        # model's own estimate.
+        sources = len(web_sources) + len(repos or [])
+        answer = _strip_sources_line(raw).rstrip() + "\n" + _sources_block(web_sources, repos)
 
-        return AgentResult(
-            answer=raw,
-            confidence=confidence,
-            metadata={
-                "node_id": node.id,
-                "domain": domain,
-                "sources": sources,
-                "contradiction_score": contradiction,
-                "facts": parse_list_field(raw, "FACTS"),
-                "assumptions": parse_list_field(raw, "ASSUMPTIONS"),
-                "unknowns": parse_list_field(raw, "UNKNOWNS"),
-                "conflicting_evidence": parse_list_field(raw, "CONFLICTING_EVIDENCE"),
-                "missing_information": parse_list_field(raw, "MISSING_INFORMATION"),
-            },
-        )
+        metadata = {
+            "node_id": node.id,
+            "domain": domain,
+            "sources": sources,
+            "web_sources": web_sources,
+            "grounded": grounded,
+            "contradiction_score": contradiction,
+            "facts": parse_list_field(raw, "FACTS"),
+            "assumptions": parse_list_field(raw, "ASSUMPTIONS"),
+            "unknowns": parse_list_field(raw, "UNKNOWNS"),
+            "conflicting_evidence": parse_list_field(raw, "CONFLICTING_EVIDENCE"),
+            "missing_information": parse_list_field(raw, "MISSING_INFORMATION"),
+        }
+        _add_repo_metadata(metadata, repos)
+        return AgentResult(answer=answer, confidence=confidence, metadata=metadata)
+
+
+# ---------------------------------------------------------------------------
+# Real sources
+# ---------------------------------------------------------------------------
+
+def _needs_repository(node: WorkflowNode, planner_output: str) -> bool:
+    if node.metadata.get("reason") == "repository_search":
+        return True
+    return bool(re.search(r"^REQUIRES_CODE:\s*true", planner_output or "", re.IGNORECASE | re.MULTILINE))
+
+
+def _find_repositories(task: str, node: WorkflowNode, planner_output: str) -> list[dict] | None:
+    """Search GitHub when the task involves code. None means no search ran."""
+    if not _needs_repository(node, planner_output):
+        return None
+    broad = node.metadata.get("reason") == "repository_search"
+    return search_repositories(task, broad=broad)
+
+
+def _add_repo_metadata(metadata: dict, repos: list[dict] | None) -> None:
+    # Only report repository_found when a search actually ran, so a task
+    # with no code (or with search off) never trips MissingRepoPolicy.
+    if repos is not None:
+        metadata["repositories"] = repos
+        metadata["repository_found"] = bool(repos)
+    # --- TEMPORARY DEBUG HOOK — REMOVE BEFORE DEMO ---
+    # Forces repository_found=False so MissingRepoPolicy can be exercised
+    # end-to-end through the real app instead of only via unit tests.
+    if settings.DEBUG_FORCE_SCENARIO == "missing_repo":
+        metadata["repository_found"] = False
+
+
+def _strip_sources_line(raw: str) -> str:
+    return re.sub(r"^SOURCES:.*$\n?", "", raw, flags=re.MULTILINE)
+
+
+def _sources_block(web_sources: list[dict], repos: list[dict] | None) -> str:
+    lines = [f"SOURCES: {len(web_sources) + len(repos or [])}"]
+    for src in web_sources:
+        lines.append(f"- [web] {src['title']}: {src['url']}")
+    for repo in repos or []:
+        lines.append(f"- [repo] {repo['name']} ({repo['stars']} stars): {repo['url']}")
+    if repos is None:
+        lines.append("- (no repository search was run)")
+    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -129,53 +196,44 @@ def _local_research(
     task: str,
     domain: str,
     node_id: str,
+    repos: list[dict] | None,
     *,
     rate_limited: bool,
 ) -> AgentResult:
-    note = " Rate-limited — using task description and domain context only." if rate_limited else ""
-
-    # --- TEMPORARY DEBUG HOOK — REMOVE BEFORE DEMO ---
-    # Forces repository_found=False so MissingRepoPolicy can be exercised
-    # end-to-end through the real app instead of only via unit tests.
-    forced_repository_found = (
-        False if settings.DEBUG_FORCE_SCENARIO == "missing_repo" else True
-    )
+    note = " Gemini was rate-limited or failed." if rate_limited else ""
+    sources = len(repos or [])
 
     raw = (
-        f"SUMMARY: Research conducted for {domain} task: {task}.{note} "
-        "Findings are based on domain knowledge without live source retrieval.\n"
+        f"SUMMARY: No web research was done for this {domain} task: {task}.{note} "
+        "Without Gemini there is no web search, so the points below are generic.\n"
         "FACTS:\n"
         f"- The task pertains to the {domain} domain.\n"
-        "- Structured multi-agent workflows improve output quality through specialisation.\n"
         "ASSUMPTIONS:\n"
         "- Assumed the task description is complete and unambiguous.\n"
-        "- Assumed no access restrictions on domain-specific knowledge.\n"
         "UNKNOWNS:\n"
         "- Specific constraints or edge cases not stated in the task description.\n"
-        "- Availability of domain-specific datasets or tools.\n"
         "CONFLICTING_EVIDENCE:\n"
         "- None\n"
         "MISSING_INFORMATION:\n"
-        "- Detailed requirements, acceptance criteria, and target audience.\n"
-        "SOURCES: 1\n"
+        "- Detailed requirements, acceptance criteria, and current documentation.\n"
         "CONTRADICTION_SCORE: 0.0\n"
-        "CONFIDENCE: 0.58"
+        "CONFIDENCE: 0.58\n"
+        + _sources_block([], repos)
     )
-    return AgentResult(
-        answer=raw,
-        confidence=0.58,
-        metadata={
-            "node_id": node_id,
-            "domain": domain,
-            "sources": 1,
-            "contradiction_score": 0.0,
-            "repository_found": forced_repository_found,
-            "facts": [f"The task pertains to the {domain} domain."],
-            "assumptions": ["Task description is complete and unambiguous."],
-            "unknowns": ["Specific constraints or edge cases not stated."],
-            "conflicting_evidence": [],
-            "missing_information": ["Detailed requirements and acceptance criteria."],
-            "rate_limited": rate_limited,
-            "local_fallback": True,
-        },
-    )
+    metadata = {
+        "node_id": node_id,
+        "domain": domain,
+        "sources": sources,
+        "web_sources": [],
+        "grounded": False,
+        "contradiction_score": 0.0,
+        "facts": [f"The task pertains to the {domain} domain."],
+        "assumptions": ["Task description is complete and unambiguous."],
+        "unknowns": ["Specific constraints or edge cases not stated."],
+        "conflicting_evidence": [],
+        "missing_information": ["Detailed requirements and acceptance criteria."],
+        "rate_limited": rate_limited,
+        "local_fallback": True,
+    }
+    _add_repo_metadata(metadata, repos)
+    return AgentResult(answer=raw, confidence=0.58, metadata=metadata)

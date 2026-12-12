@@ -33,6 +33,13 @@ class Settings(BaseSettings):
     # the run continues without it.
     APPROVAL_TIMEOUT_SECONDS: float = 300.0
 
+    # Reference-repository search on GitHub (public search API, no key
+    # needed). Sends search keywords taken from the task to GitHub. A token
+    # raises the rate limit from 10 to 30 searches a minute.
+    REPO_SEARCH_ENABLED: bool = True
+    GITHUB_TOKEN: str = ""
+    REPO_SEARCH_TIMEOUT_SECONDS: float = 8.0
+
     # SQLite file for run history. Empty means backend/aethermesh.db.
     DATABASE_PATH: str = ""
 

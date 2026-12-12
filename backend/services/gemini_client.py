@@ -89,19 +89,45 @@ class GeminiClient:
         temperature: float = 0.4,
         max_output_tokens: int = 2048,
     ) -> str:
+        from google.genai import types  # noqa: PLC0415
+
+        config = types.GenerateContentConfig(
+            temperature=temperature,
+            max_output_tokens=max_output_tokens,
+        )
+        response = self._generate_content(prompt, config)
+        return response.text or ""
+
+    def generate_grounded(
+        self,
+        prompt: str,
+        *,
+        temperature: float = 0.25,
+        max_output_tokens: int = 2048,
+    ) -> tuple[str, list[dict[str, str]]]:
+        """Generate with Google Search grounding.
+
+        Returns the text and the web pages Gemini actually retrieved
+        (title and URL, de-duplicated). The list is empty when the model
+        answered without searching.
+        """
+        from google.genai import types  # noqa: PLC0415
+
+        config = types.GenerateContentConfig(
+            temperature=temperature,
+            max_output_tokens=max_output_tokens,
+            tools=[types.Tool(google_search=types.GoogleSearch())],
+        )
+        response = self._generate_content(prompt, config)
+        return response.text or "", extract_grounding_sources(response)
+
+    def _generate_content(self, prompt: str, config):
         if self.is_rate_limited():
             raise GeminiRateLimitError(
                 "Gemini API is in rate-limit cooldown; using local fallback."
             )
 
-        from google.genai import types  # noqa: PLC0415
-
         client = self._get_client()
-        config = types.GenerateContentConfig(
-            temperature=temperature,
-            max_output_tokens=max_output_tokens,
-        )
-
         max_retries = 3
         last_exc: Exception | None = None
 
@@ -112,14 +138,13 @@ class GeminiClient:
                     contents=prompt,
                     config=config,
                 )
-                text: str = response.text or ""
                 logger.debug(
-                    "GeminiClient.generate | model=%s | prompt_chars=%d | response_chars=%d",
+                    "GeminiClient | model=%s | prompt_chars=%d | response_chars=%d",
                     self._model,
                     len(prompt),
-                    len(text),
+                    len(response.text or ""),
                 )
-                return text
+                return response
             except Exception as exc:
                 last_exc = exc
                 if self._is_rate_limit_error(exc) and attempt < max_retries - 1:
@@ -143,3 +168,20 @@ class GeminiClient:
     @property
     def model(self) -> str:
         return self._model
+
+
+def extract_grounding_sources(response) -> list[dict[str, str]]:
+    """Pull the retrieved web pages out of a grounded Gemini response."""
+    sources: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for candidate in getattr(response, "candidates", None) or []:
+        metadata = getattr(candidate, "grounding_metadata", None)
+        for chunk in getattr(metadata, "grounding_chunks", None) or []:
+            web = getattr(chunk, "web", None)
+            uri = getattr(web, "uri", None)
+            if not uri or uri in seen:
+                continue
+            seen.add(uri)
+            title = getattr(web, "title", None) or getattr(web, "domain", None) or uri
+            sources.append({"title": str(title), "url": str(uri)})
+    return sources
