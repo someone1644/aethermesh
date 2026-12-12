@@ -53,7 +53,7 @@ graph TD
 | Agent | What it does |
 |---|---|
 | **Planner** | Breaks the task down and decides what kind of output is needed. |
-| **Researcher** | Gathers background and reports roughly how many sources back it up. |
+| **Researcher** | Gathers background using Google Search (through Gemini) and, for coding tasks, looks for related public repositories on GitHub. It lists every page and repository it used, and the source count is exactly that list, never a guess. |
 | **Coder** | Writes the code or main deliverable. |
 | **Sandbox runner** | Actually runs the coder's Python and reports whether it passed. Off by default; see below. |
 | **Security auditor** | Looks for security problems in the code (injection, secrets, auth, OWASP Top 10), each with a severity and a fix. Runs after the coder so it audits real code. |
@@ -70,7 +70,7 @@ Everything still runs without a key. Each agent falls back to a simple local ver
 
 - The **analyst, optimizer, debugger and security auditor** return a clearly labelled placeholder. Placeholders report zero confidence and don't count toward the run's score.
 - The **evaluator** reports "unscored" instead of making up a number.
-- The **researcher** can't really look anything up, so it reports a single source. That means the low-sources rule fires on almost every offline run. This is expected.
+- The **researcher** can't search the web, so it only counts GitHub repositories it found (for coding tasks). The low-sources rule therefore fires on most offline runs. This is expected.
 
 An offline run is good for trying out the interface and the runtime. It won't give you real answers.
 
@@ -84,8 +84,8 @@ After every step, these rules are checked. When more than one fires, the one wit
 |---|---|---|---|
 | Low confidence | Run confidence drops below 0.4 | Adds a research step | 2 |
 | Contradiction | The contradiction score goes above 0.6 | Adds a re-evaluation step | 2 |
-| Missing repository | No code repository was found for the task | Adds a repository search step | 3 |
-| Low sources | Fewer than 3 sources were found | Adds a research step | 1 |
+| Missing repository | A coding task's GitHub search found no related repositories | Adds a broader repository search | 3 |
+| Low sources | The researcher retrieved fewer than 3 sources | Adds a research step | 1 |
 | Execution timeout | The run has taken longer than 120 seconds | Skips every step that hasn't started | 4 |
 
 Any added step goes directly after the step that triggered it, so it runs next. Steps that were already planned move along to make room. The diagram on the Run page redraws to match.
@@ -96,6 +96,15 @@ Confidence is meant to reflect real evidence, not how sure the agents say they a
 
 - When the evaluator gives a score, that score becomes the run's confidence. Otherwise, confidence follows the weakest recent result, so one poor step isn't hidden by strong earlier ones.
 - Hard evidence sets a ceiling. If the code failed or timed out in the sandbox, confidence can't go above 0.3. A reviewer **reject** also caps it at 0.3, and **request changes** caps it at 0.6. Even a confident evaluator can't lift the run above these limits.
+
+### Where sources come from
+
+The researcher only counts what it actually retrieved:
+
+- **Web pages:** with a Gemini key, the researcher uses Gemini's Google Search grounding, and every page Gemini read is listed with its link. If grounding isn't available for your key or model, the researcher still answers but counts no web sources.
+- **Repositories:** when the planner says the task involves code, the researcher searches GitHub for related public repositories using a few keywords from the task. This needs no key. If the search can't run (it's turned off, offline, or rate-limited), the app doesn't claim a repository is missing.
+
+Note that the repository search sends those keywords to GitHub, and grounding sends the research prompt to Google Search. Set `REPO_SEARCH_ENABLED=false` to turn the GitHub search off.
 
 ---
 
@@ -178,6 +187,8 @@ All settings live in `backend/.env`. The useful ones:
 | `SANDBOX_TIMEOUT_SECONDS` | `10` | Time limit for each sandbox run. |
 | `APPROVAL_MIN_PRIORITY` | `3` | Lowest policy priority that needs approval. `0` turns approval off. |
 | `APPROVAL_TIMEOUT_SECONDS` | `300` | How long to wait for an approval answer. |
+| `REPO_SEARCH_ENABLED` | `true` | Whether the researcher searches GitHub for related repositories. |
+| `GITHUB_TOKEN` | empty | Optional. Raises GitHub's search limit from 10 to 30 a minute. |
 | `DATABASE_PATH` | `backend/aethermesh.db` | Where run history is stored. |
 
 ---
